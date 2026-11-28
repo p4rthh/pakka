@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { Desk } from "../useDesk";
 import { WordText } from "../components/Logo";
 import { Px } from "../pixel/Sprite";
-import { ShopScene } from "../intro/ShopScene";
+import { MorphPoster } from "../intro/MorphPoster";
 import type { ShopVariant } from "./ShopScreen";
 
 /**
@@ -18,7 +18,7 @@ export function IdleScreen({ desk, variant }: { desk: Desk; variant: ShopVariant
         <span className="poster-mask">
           <WordText className="poster-word" />
         </span>
-        <ShopScene className="poster-keeper" />
+        <MorphPoster className="poster-keeper" />
       </div>
 
       <p className="idle-status">

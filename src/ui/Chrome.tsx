@@ -12,10 +12,10 @@ export function ViewSwitch({ current }: { current: "shop" | "behind" }) {
   return (
     <nav className="switch" aria-label="View">
       <Link href="/" data-active={current === "shop"} aria-current={current === "shop" ? "page" : undefined}>
-        Shop screen
+        Shop<span className="hide-sm"> screen</span>
       </Link>
       <Link href="/behind" data-active={current === "behind"} aria-current={current === "behind" ? "page" : undefined}>
-        Behind the call
+        Behind<span className="hide-sm"> the call</span>
       </Link>
     </nav>
   );

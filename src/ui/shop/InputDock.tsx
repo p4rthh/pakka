@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Desk } from "../useDesk";
-import { Icon } from "../components/parts";
+import { Px } from "../pixel/Sprite";
 
 /**
  * Stand-in for the phone line on the full shop screen: a mic and an optional
@@ -14,7 +14,7 @@ export function InputDock({ desk }: { desk: Desk }) {
   return (
     <div className="input-dock">
       <button type="button" className="dock-mic" data-on={desk.listening} aria-pressed={desk.listening} onClick={() => void desk.toggleMic()}>
-        <Icon name={desk.listening ? "stop" : "mic"} />
+        <Px name={desk.listening ? "stop" : "mic"} size={12} />
         <span>{desk.listening ? "Listening" : "Mic"}</span>
       </button>
       <div className="dock-speaker" role="radiogroup" aria-label="Who is speaking">
@@ -36,7 +36,7 @@ export function InputDock({ desk }: { desk: Desk }) {
         </form>
       ) : (
         <button type="button" className="dock-key" onClick={() => setTyping(true)} aria-label="Type a line">
-          <Icon name="keyboard" />
+          <Px name="keys" size={12} />
         </button>
       )}
     </div>

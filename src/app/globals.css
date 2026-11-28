@@ -462,6 +462,38 @@ html:not(.intro-seen) {
   animation: keeper-rise 1150ms var(--ease-reveal) calc(var(--intro-offset, 0ms) + 660ms) backwards;
 }
 
+.morph {
+  position: relative;
+  cursor: crosshair;
+}
+
+.morph svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.morph-chaos {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.scene-word {
+  font-family: var(--font-px);
+  font-size: 4px;
+  font-weight: 700;
+}
+
+.scene-ring {
+  fill: var(--px-red);
+}
+
+.scene-ping {
+  fill: var(--px-green);
+}
+
 @keyframes keeper-rise {
   from {
     opacity: 0;
@@ -1066,7 +1098,7 @@ html:not(.intro-seen) {
   translate: -50% -50%;
   z-index: 2;
   pointer-events: none;
-  animation: slam-fade 1400ms var(--ease-out) 700ms backwards;
+  animation: slam-fade 1900ms var(--ease-out) 700ms backwards;
   animation-fill-mode: both;
 }
 
@@ -1757,6 +1789,16 @@ html:not(.intro-seen) {
   }
   .poster-keeper {
     width: 92vw;
+    margin-top: 34%;
+  }
+  .hide-sm {
+    display: none;
+  }
+  .readback-text {
+    font-size: 19px;
+  }
+  .caller-time {
+    font-size: 32px;
   }
   input,
   select {
@@ -1793,7 +1835,39 @@ html:not(.intro-seen) {
       opacity: 0;
     }
   }
-  @keyframes keeper-rise {
+  .morph {
+  position: relative;
+  cursor: crosshair;
+}
+
+.morph svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.morph-chaos {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.scene-word {
+  font-family: var(--font-px);
+  font-size: 4px;
+  font-weight: 700;
+}
+
+.scene-ring {
+  fill: var(--px-red);
+}
+
+.scene-ping {
+  fill: var(--px-green);
+}
+
+@keyframes keeper-rise {
     from {
       opacity: 0;
     }

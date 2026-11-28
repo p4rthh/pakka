@@ -3,7 +3,8 @@
 import type { Desk } from "../useDesk";
 import type { InputMode } from "../types";
 import { speechSupported } from "../speech";
-import { Icon, Segmented } from "../components/parts";
+import { Segmented } from "../components/parts";
+import { Px } from "../pixel/Sprite";
 
 /** Drives a call: replay a scripted demo, speak into the mic, or type lines. */
 export function Player({ desk }: { desk: Desk }) {
@@ -48,7 +49,7 @@ export function Player({ desk }: { desk: Desk }) {
           </div>
           <div className="transport">
             <button type="button" className="play" data-testid="play-demo" data-playing={playing} onClick={() => (playing ? desk.stopAll() : void desk.playDemo())}>
-              <Icon name={playing ? "stop" : "play"} /> {playing ? "Stop" : "Play call"}
+              <Px name={playing ? "stop" : "play"} size={12} /> {playing ? "Stop" : "Play call"}
             </button>
             <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Playback speed">
               {speeds.map((v) => (
@@ -85,7 +86,7 @@ export function Player({ desk }: { desk: Desk }) {
             </select>
           </div>
           <button type="button" className="play" data-on={listening} onClick={() => void desk.toggleMic()} aria-pressed={listening}>
-            <Icon name={listening ? "stop" : "mic"} /> {listening ? "Stop mic" : "Start mic"}
+            <Px name={listening ? "stop" : "mic"} size={12} /> {listening ? "Stop mic" : "Start mic"}
           </button>
           <p className="hint">
             {speechSupported() ? "Play both sides: switch who is speaking." : "No Web Speech API here. Use Chrome or Edge, or type lines."}
@@ -123,7 +124,7 @@ export function Player({ desk }: { desk: Desk }) {
               autoComplete="off"
             />
             <button type="submit" aria-label="Send" disabled={!desk.typed.trim()}>
-              <Icon name="send" />
+              <Px name="send" size={12} />
             </button>
           </div>
         </form>
