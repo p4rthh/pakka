@@ -1,0 +1,69 @@
+/*
+  Pakka design tokens. The palette is provisional: swapping colours means
+  editing this file only. Components never use raw colour values.
+*/
+:root {
+  /* Surfaces */
+  --paper: #f4f3ee;          /* page */
+  --surface: #ffffff;        /* cards */
+  --surface-2: #faf9f6;      /* insets, table heads */
+  --surface-3: #efede6;      /* pressed / tracks */
+
+  /* Ink */
+  --ink: #16150f;
+  --ink-2: #4f4d45;
+  --ink-3: #8a877d;
+  --ink-4: #b9b6ac;
+
+  /* Hairlines */
+  --line: rgba(22, 21, 15, 0.08);
+  --line-2: rgba(22, 21, 15, 0.14);
+  --line-dash: rgba(22, 21, 15, 0.28);
+
+  /* Semantic: pakka (confirmed) is the one accent */
+  --pakka: #0b7a4b;
+  --pakka-bright: #2fd08a;
+  --pakka-soft: #e3f3ea;
+  --pakka-line: rgba(11, 122, 75, 0.28);
+  --on-pakka: #ffffff;
+
+  /* Semantic: kaccha (said, not yet confirmed) */
+  --kaccha: #a35c00;
+  --kaccha-soft: #fbf0dc;
+  --kaccha-line: rgba(163, 92, 0, 0.32);
+
+  /* Semantic: lost / out of stock / errors */
+  --lost: #b4381f;
+  --lost-soft: #fbe9e4;
+
+  /* Live audio */
+  --live: #0b7a4b;
+
+  /* WhatsApp surface */
+  --wa-bg: #efeae2;
+  --wa-bubble: #d9fdd3;
+
+  /* Type */
+  --font-ui: var(--font-sans), var(--font-deva), ui-sans-serif, system-ui, sans-serif;
+  --font-code: var(--font-mono), ui-monospace, "SF Mono", monospace;
+  --font-accent: var(--font-serif), Georgia, serif;
+  --font-display-dot: var(--font-dot), var(--font-code);
+
+  /* Shape */
+  --r-xs: 3px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 6px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  --shadow-float: 0 1px 2px rgba(22, 21, 15, 0.06), 0 8px 24px -8px rgba(22, 21, 15, 0.16);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --d-press: 140ms;
+  --d-fast: 180ms;
+  --d-base: 220ms;
+  --d-slow: 320ms;
+}

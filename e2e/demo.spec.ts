@@ -6,7 +6,7 @@ test("demo script (b): household browses rice, rejects on price, corrects at rea
   // No keys configured: the app still runs and says so.
   await expect(page.getByTestId("llm-status")).toContainText("key not set");
 
-  await page.getByTestId("script-select").selectOption("b");
+  await page.getByTestId("script-card-b").click();
   await page.getByTestId("play-demo").click();
   await expect(page.getByTestId("demo-status")).toHaveText("finished", { timeout: 60_000 });
 
