@@ -1,69 +1,87 @@
 /*
-  Pakka design tokens. The palette is provisional: swapping colours means
-  editing this file only. Components never use raw colour values.
+  Pakka design tokens. Swapping the palette means editing this file only;
+  components never use raw colour values.
 */
 :root {
-  /* Surfaces */
-  --paper: #f4f3ee;          /* page */
-  --surface: #ffffff;        /* cards */
-  --surface-2: #faf9f6;      /* insets, table heads */
-  --surface-3: #efede6;      /* pressed / tracks */
+  color-scheme: dark;
+
+  /* Surfaces: Orbit-style near black */
+  --bg: #161616;
+  --bg-2: #1d1d1d;
+  --bg-3: #262626;
+  --bg-4: #303030;
 
   /* Ink */
-  --ink: #16150f;
-  --ink-2: #4f4d45;
-  --ink-3: #8a877d;
-  --ink-4: #b9b6ac;
+  --ink: #ffffff;
+  --ink-soft: #f7f7f7;
+  --ink-2: rgba(255, 255, 255, 0.72);
+  --ink-3: rgba(255, 255, 255, 0.48);
+  --ink-4: rgba(255, 255, 255, 0.28);
 
-  /* Hairlines */
-  --line: rgba(22, 21, 15, 0.08);
-  --line-2: rgba(22, 21, 15, 0.14);
-  --line-dash: rgba(22, 21, 15, 0.28);
+  /* Lines */
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.16);
+  --line-dash: rgba(255, 255, 255, 0.32);
 
-  /* Semantic: pakka (confirmed) is the one accent */
-  --pakka: #0b7a4b;
-  --pakka-bright: #2fd08a;
-  --pakka-soft: #e3f3ea;
-  --pakka-line: rgba(11, 122, 75, 0.28);
-  --on-pakka: #ffffff;
+  /* Pakka: the vivid gradient accent */
+  --pakka-a: #ffc5dc;
+  --pakka-b: #fd86db;
+  --pakka-c: #b45cff;
+  --pakka: var(--pakka-b);
+  --pakka-grad: linear-gradient(180deg, var(--pakka-a), var(--pakka-b));
+  --pakka-grad-x: linear-gradient(100deg, var(--pakka-a), var(--pakka-b) 55%, var(--pakka-c));
+  --pakka-soft: rgba(253, 134, 219, 0.12);
+  --pakka-line: rgba(253, 134, 219, 0.55);
+  --on-pakka: #1a0f17;
 
-  /* Semantic: kaccha (said, not yet confirmed) */
-  --kaccha: #a35c00;
-  --kaccha-soft: #fbf0dc;
-  --kaccha-line: rgba(163, 92, 0, 0.32);
+  /* Kaccha: said, not yet confirmed */
+  --kaccha: #ffcf6e;
+  --kaccha-soft: rgba(255, 207, 110, 0.1);
+  --kaccha-line: rgba(255, 207, 110, 0.45);
 
-  /* Semantic: lost / out of stock / errors */
-  --lost: #b4381f;
-  --lost-soft: #fbe9e4;
+  /* Lost / out of stock / errors */
+  --lost: #ff7a6b;
+  --lost-soft: rgba(255, 122, 107, 0.12);
 
-  /* Live audio */
-  --live: #0b7a4b;
+  /* WhatsApp */
+  --wa: #25d366;
+  --wa-bubble: #134d37;
 
-  /* WhatsApp surface */
-  --wa-bg: #efeae2;
-  --wa-bubble: #d9fdd3;
+  /* Pixel-art palette (intro scene and icons) */
+  --px-skin: #f2b48a;
+  --px-skin-dark: #c98463;
+  --px-hair: #2b1d16;
+  --px-shirt: #5b7cfa;
+  --px-shirt-dark: #3c56c4;
+  --px-wood: #8a5a35;
+  --px-wood-dark: #5e3b22;
+  --px-paper: #f4efe2;
+  --px-paper-line: #b9b09a;
+  --px-red: #ff5a5a;
+  --px-sweat: #8fd3ff;
+  --px-green: #59e39a;
+  --px-box-a: #e9a35b;
+  --px-box-b: #d0794a;
+  --px-box-c: #79b1e8;
 
   /* Type */
-  --font-ui: var(--font-sans), var(--font-deva), ui-sans-serif, system-ui, sans-serif;
-  --font-code: var(--font-mono), ui-monospace, "SF Mono", monospace;
-  --font-accent: var(--font-serif), Georgia, serif;
-  --font-display-dot: var(--font-dot), var(--font-code);
+  --font-ui: var(--font-sans), var(--font-deva), Arial, sans-serif;
+  --font-brand: var(--font-display), "Times New Roman", serif;
+  --font-px: var(--font-pixel), ui-monospace, monospace;
+  --font-num: var(--font-pixnum), var(--font-pixel), ui-monospace, monospace;
 
   /* Shape */
-  --r-xs: 3px;
-  --r-sm: 4px;
-  --r-md: 6px;
-  --r-lg: 6px;
+  --r-sm: 6px;
+  --r-md: 12px;
+  --r-lg: 20px;
   --r-pill: 999px;
-  --shadow-card: none;
-  --shadow-float: 0 1px 2px rgba(22, 21, 15, 0.06), 0 8px 24px -8px rgba(22, 21, 15, 0.16);
 
-  /* Motion */
+  /* Motion (Orbit easing + strong ease-out) */
+  --ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.25, 0.8, 0.28, 1);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --d-press: 140ms;
   --d-fast: 180ms;
-  --d-base: 220ms;
-  --d-slow: 320ms;
+  --d-base: 240ms;
 }

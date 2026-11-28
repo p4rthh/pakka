@@ -1,23 +1,50 @@
-// The Pakka mark: two voice bars whose last stroke becomes a tick.
-// What is said (kaccha) resolves into what is confirmed (pakka).
+// The Pakka mark, in pixels: two voice bars step into a tick.
+// Kaccha: the tick is broken (every other pixel missing). Pakka: it is solid.
+
+import { Sprite, type Palette } from "../pixel/Sprite";
+
+const MARK = [
+  "....ww........",
+  "....ww.......p",
+  "....ww......qp",
+  ".ww.ww.....pq.",
+  ".ww.ww.p..qp..",
+  ".ww.ww.qp.p...",
+  ".ww.ww..pq....",
+  "....ww........",
+  "....ww........",
+];
 
 export function LogoMark({ size = 28, sealed = false }: { size?: number; sealed?: boolean }) {
+  const palette: Palette = sealed
+    ? { w: "var(--ink)", p: "var(--pakka-b)", q: "var(--pakka-a)" }
+    : { w: "var(--ink)", p: "var(--ink-3)" };
   return (
-    <svg className="logo-mark" data-sealed={sealed} width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="9" fill="var(--ink)" />
-      <rect className="logo-bar" x="7" y="13" width="3" height="6" rx="1.5" fill="var(--paper)" opacity="0.55" />
-      <rect className="logo-bar" x="12" y="9.5" width="3" height="13" rx="1.5" fill="var(--paper)" opacity="0.8" />
-      <path
-        className="logo-tick"
-        d="M17.5 16.5 L20.5 19.5 L26 12"
-        fill="none"
-        stroke="var(--pakka-bright)"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        pathLength={1}
-      />
+    <svg
+      className="logo-mark"
+      data-sealed={sealed}
+      width={size}
+      height={(size * 9) / 14}
+      viewBox="0 0 14 9"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      <Sprite rows={MARK} palette={palette} />
     </svg>
+  );
+}
+
+/** PAK in white, KA in the pakka gradient: kaccha becoming pakka. */
+export function WordText({ className }: { className?: string }) {
+  return (
+    <span className={`word ${className ?? ""}`} aria-label="Pakka">
+      <span className="word-a" aria-hidden="true">
+        PAK
+      </span>
+      <span className="word-b" aria-hidden="true">
+        KA
+      </span>
+    </span>
   );
 }
 
@@ -25,7 +52,7 @@ export function Wordmark({ sealed }: { sealed: boolean }) {
   return (
     <span className="wordmark">
       <LogoMark sealed={sealed} />
-      <span className="wordmark-text">Pakka</span>
+      <WordText />
     </span>
   );
 }
