@@ -1,0 +1,87 @@
+/*
+  Pakka design tokens. Swapping the palette means editing this file only;
+  components never use raw colour values.
+*/
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: Orbit-style near black */
+  --bg: #161616;
+  --bg-2: #1d1d1d;
+  --bg-3: #262626;
+  --bg-4: #303030;
+
+  /* Ink */
+  --ink: #ffffff;
+  --ink-soft: #f7f7f7;
+  --ink-2: rgba(255, 255, 255, 0.72);
+  --ink-3: rgba(255, 255, 255, 0.48);
+  --ink-4: rgba(255, 255, 255, 0.28);
+
+  /* Lines */
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.16);
+  --line-dash: rgba(255, 255, 255, 0.32);
+
+  /* Pakka: the vivid gradient accent */
+  --pakka-a: #ffc5dc;
+  --pakka-b: #fd86db;
+  --pakka-c: #b45cff;
+  --pakka: var(--pakka-b);
+  --pakka-grad: linear-gradient(180deg, var(--pakka-a), var(--pakka-b));
+  --pakka-grad-x: linear-gradient(100deg, var(--pakka-a), var(--pakka-b) 55%, var(--pakka-c));
+  --pakka-soft: rgba(253, 134, 219, 0.12);
+  --pakka-line: rgba(253, 134, 219, 0.55);
+  --on-pakka: #1a0f17;
+
+  /* Kaccha: said, not yet confirmed */
+  --kaccha: #ffcf6e;
+  --kaccha-soft: rgba(255, 207, 110, 0.1);
+  --kaccha-line: rgba(255, 207, 110, 0.45);
+
+  /* Lost / out of stock / errors */
+  --lost: #ff7a6b;
+  --lost-soft: rgba(255, 122, 107, 0.12);
+
+  /* WhatsApp */
+  --wa: #25d366;
+  --wa-bubble: #134d37;
+
+  /* Pixel-art palette (intro scene and icons) */
+  --px-skin: #f2b48a;
+  --px-skin-dark: #c98463;
+  --px-hair: #2b1d16;
+  --px-shirt: #5b7cfa;
+  --px-shirt-dark: #3c56c4;
+  --px-wood: #8a5a35;
+  --px-wood-dark: #5e3b22;
+  --px-paper: #f4efe2;
+  --px-paper-line: #b9b09a;
+  --px-red: #ff5a5a;
+  --px-sweat: #8fd3ff;
+  --px-green: #59e39a;
+  --px-box-a: #e9a35b;
+  --px-box-b: #d0794a;
+  --px-box-c: #79b1e8;
+
+  /* Type */
+  --font-ui: var(--font-sans), var(--font-deva), Arial, sans-serif;
+  --font-brand: var(--font-display), "Times New Roman", serif;
+  --font-px: var(--font-pixel), ui-monospace, monospace;
+  --font-num: var(--font-pixnum), var(--font-pixel), ui-monospace, monospace;
+
+  /* Shape */
+  --r-sm: 6px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-pill: 999px;
+
+  /* Motion (Orbit easing + strong ease-out) */
+  --ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.25, 0.8, 0.28, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --d-press: 140ms;
+  --d-fast: 180ms;
+  --d-base: 240ms;
+}

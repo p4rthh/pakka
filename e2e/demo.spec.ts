@@ -1,12 +1,17 @@
 import { expect, test } from "@playwright/test";
 
+// The intro plays once per session; mark it seen so it does not cover the page.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("pakka-intro", "seen"));
+});
+
 test("demo script (b): household browses rice, rejects on price, corrects at read-back, gets a pakka bill", async ({ page }) => {
-  await page.goto("/?speed=40");
+  await page.goto("/behind?speed=40");
 
   // No keys configured: the app still runs and says so.
   await expect(page.getByTestId("llm-status")).toContainText("key not set");
 
-  await page.getByTestId("script-select").selectOption("b");
+  await page.getByTestId("script-card-b").click();
   await page.getByTestId("play-demo").click();
   await expect(page.getByTestId("demo-status")).toHaveText("finished", { timeout: 60_000 });
 
@@ -46,7 +51,7 @@ test("demo script (b): household browses rice, rejects on price, corrects at rea
 });
 
 test("typed lines go through the same engine, and confirm is blocked while a quantity is missing", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/behind");
   await page.getByRole("tab", { name: "Type a line" }).click();
   await page.getByTestId("type-input").fill("Kolam de do");
   await page.getByTestId("type-input").press("Enter");
@@ -70,4 +75,23 @@ test("API answers without keys and the telephony stub reports key not set", asyn
   const body = await tel.json();
   expect(body.message).toContain("key not set");
   expect(body.parsed).toMatchObject({ kind: "transcript", speaker: "buyer", text: "Kolam 5 kilo" });
+});
+
+test("the shop screen plays a demo call to a pakka bill on its own", async ({ page }) => {
+  await page.goto("/?speed=40");
+  await page.getByRole("button", { name: /Demo B/ }).click();
+  await expect(page.getByTestId("candidate-rice-kolam")).toContainText("10 kg", { timeout: 60_000 });
+  await expect(page.getByTestId("readback-text")).toContainText("Kolam 10 kilo");
+  await expect(page.locator(".caller-state")).toHaveText("Call ended", { timeout: 60_000 });
+  await page.getByTestId("confirm").click();
+  await expect(page.getByTestId("bill-total")).toHaveText("₹813");
+});
+
+test("the intro plays on a fresh session and can be skipped", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto("/");
+  await expect(page.locator(".intro")).toBeVisible();
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.locator(".intro")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Demo B/ })).toBeVisible();
 });

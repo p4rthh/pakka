@@ -1,5 +1,5 @@
-import Console from "@/ui/Console";
+import ShopApp from "@/ui/ShopApp";
 
 export default function Home() {
-  return <Console />;
+  return <ShopApp />;
 }

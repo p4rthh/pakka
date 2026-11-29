@@ -1,0 +1,508 @@
+/*
+  Intro choreography. Chaos moves in steps() for a pixel feel; the resolve and
+  brand reveal use smooth reveal curves, so calm visibly replaces chaos.
+  Times are absolute from page load (the intro is server-rendered).
+*/
+
+html.intro-seen .intro {
+  display: none;
+}
+
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--bg);
+  overflow: hidden;
+  cursor: pointer;
+  animation: intro-out 420ms var(--ease-reveal) 4600ms forwards;
+}
+
+.intro[data-leaving="true"] {
+  animation: intro-skip 220ms var(--ease-out) forwards;
+}
+
+@keyframes intro-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4%);
+    visibility: hidden;
+  }
+}
+
+@keyframes intro-skip {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.intro-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.intro-scene g,
+.intro-scene text {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Whole scene: crescendo shake, then calm and recede behind the brand */
+.scene {
+  animation:
+    shake 500ms steps(10) 2600ms 1,
+    recede 700ms var(--ease-reveal) 3500ms forwards;
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-1.5px, 1px);
+  }
+  40% {
+    transform: translate(1.5px, -1px);
+  }
+  60% {
+    transform: translate(-1px, -1px);
+  }
+  80% {
+    transform: translate(1px, 1px);
+  }
+}
+
+@keyframes recede {
+  to {
+    opacity: 0.22;
+    transform: translateY(-6px) scale(0.96);
+  }
+}
+
+.i-fade {
+  animation: i-fade 300ms var(--ease-soft) backwards;
+}
+
+@keyframes i-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Lead: the shopkeeper rises behind the counter, then trembles */
+.keeper {
+  animation:
+    keeper-in 420ms var(--ease-reveal) 150ms backwards,
+    tremble 160ms steps(2) 1300ms 12;
+}
+
+@keyframes keeper-in {
+  from {
+    transform: translateY(24px);
+  }
+}
+
+@keyframes tremble {
+  50% {
+    transform: translateX(0.6px);
+  }
+}
+
+.keeper-calm {
+  opacity: 0;
+  animation: show 1ms linear 3300ms forwards;
+}
+
+.keeper-stressed {
+  animation: hide 1ms linear 3300ms forwards;
+}
+
+@keyframes show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hide {
+  to {
+    opacity: 0;
+  }
+}
+
+.sweat {
+  opacity: 0;
+  animation: sweat 700ms steps(7) 1300ms 3;
+}
+
+.sweat-b {
+  animation-delay: 1650ms;
+}
+
+@keyframes sweat {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.stress {
+  opacity: 0;
+  animation: blink-on 240ms steps(1) 1600ms 7;
+}
+
+@keyframes blink-on {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Support: the phone rings off the hook */
+.phone-ring {
+  animation:
+    i-fade 300ms var(--ease-soft) backwards,
+    ring 120ms steps(2) 500ms 22;
+}
+
+@keyframes ring {
+  50% {
+    transform: translate(1px, -1px) rotate(-6deg);
+  }
+}
+
+.ring-word,
+.ping,
+.bang {
+  font-family: var(--font-px);
+  font-size: 4px;
+  font-weight: 700;
+  opacity: 0;
+  animation: pop-word 700ms var(--ease-out) var(--t) both;
+}
+
+.ring-word {
+  fill: var(--px-red);
+}
+
+.ping {
+  fill: var(--px-green);
+  font-size: 3.5px;
+}
+
+.bang {
+  fill: var(--kaccha);
+  font-size: 5px;
+  animation-duration: 2200ms;
+}
+
+@keyframes pop-word {
+  0% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.6);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(0) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.cust {
+  animation: cust-in 380ms steps(6) var(--t) backwards;
+}
+
+@keyframes cust-in {
+  from {
+    transform: translateX(var(--from));
+  }
+}
+
+.mobile {
+  animation: pop-in 260ms steps(4) 800ms backwards;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+.q-blink {
+  opacity: 0;
+  animation: blink-on 300ms steps(1) 1800ms 5;
+}
+
+.box-fall {
+  animation:
+    i-fade 300ms var(--ease-soft) backwards,
+    fall 420ms steps(6) 2100ms forwards;
+}
+
+@keyframes fall {
+  60% {
+    transform: translateY(10px) rotate(20deg);
+  }
+  100% {
+    transform: translateY(16px) rotate(90deg);
+    opacity: 0;
+  }
+}
+
+/* Chits: fly in with spin (pixel steps), then snap into a neat stack */
+.chit-fly {
+  transform: rotate(var(--r));
+  animation:
+    chit-in 520ms steps(8) var(--t) backwards,
+    chit-settle 320ms var(--ease-reveal) 3200ms forwards;
+}
+
+@keyframes chit-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--fx), var(--fy)) rotate(calc(var(--r) + 180deg));
+  }
+}
+
+@keyframes chit-settle {
+  from {
+    transform: rotate(var(--r));
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+.chit-snap {
+  animation: chit-snap 420ms var(--ease-reveal) 3200ms forwards;
+}
+
+@keyframes chit-snap {
+  to {
+    transform: translate(var(--sx), var(--sy));
+  }
+}
+
+/* HUD: the order count races up */
+.intro-hud {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  display: grid;
+  gap: 2px;
+  font-family: var(--font-px);
+  color: var(--ink-3);
+  animation: i-fade 300ms var(--ease-soft) 400ms backwards;
+}
+
+.hud-label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hud-count {
+  position: relative;
+  display: block;
+  height: 40px;
+  font-family: var(--font-num);
+  font-size: 44px;
+  line-height: 40px;
+  color: var(--ink);
+}
+
+.hud-count span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  animation: count-step 1ms linear forwards;
+  animation-delay: calc(500ms + var(--i) * 420ms);
+}
+
+.hud-count span:last-child {
+  color: var(--px-red);
+}
+
+@keyframes count-step {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Each number hides when the next one shows */
+.hud-count span:not(:last-child) {
+  animation:
+    count-step 1ms linear calc(500ms + var(--i) * 420ms) forwards,
+    hide 1ms linear calc(920ms + var(--i) * 420ms) forwards;
+}
+
+/* Resolve: the PAKKA stamp slams down */
+.intro-stamp {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  translate: -50% -50%;
+  opacity: 0;
+  animation: slam 520ms var(--ease-out) 3220ms forwards;
+}
+
+.intro-stamp span {
+  display: block;
+  padding: 10px 26px 8px;
+  border: 6px double var(--pakka-b);
+  font-family: var(--font-px);
+  font-weight: 700;
+  font-size: clamp(40px, 9vw, 112px);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+  background: var(--pakka-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  rotate: -8deg;
+  box-shadow: 0 0 0 4px var(--bg);
+}
+
+@keyframes slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92);
+  }
+  75% {
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Brand: the wordmark rises out of a mask (Orbit's reveal), tagline follows */
+.intro-brand {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9vh;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.intro-mask {
+  display: block;
+  overflow: hidden;
+  padding: 0 0.1em 0.06em;
+  margin-bottom: -0.06em;
+}
+
+.intro-word {
+  display: block;
+  font-size: min(18vw, 30dvh);
+  line-height: 0.9;
+  transform: translateY(118%);
+  animation: word-rise 1000ms var(--ease-reveal) 3550ms forwards;
+}
+
+@keyframes word-rise {
+  to {
+    transform: translateY(0);
+  }
+}
+
+.intro-tag {
+  font-family: var(--font-px);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  opacity: 0;
+  animation: tag-in 600ms var(--ease-soft) 3950ms forwards;
+}
+
+@keyframes tag-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.intro-skip {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-3);
+  font-family: var(--font-px);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+@media (orientation: portrait) {
+  .intro-scene {
+    height: 70%;
+    top: 8%;
+  }
+  .intro-brand {
+    bottom: 12vh;
+  }
+}
+
+/* Reduced motion: no chaos, just the brand frame fading in and out */
+@media (prefers-reduced-motion: reduce) {
+  .intro,
+  .intro * {
+    animation: none !important;
+  }
+  .intro {
+    animation: intro-skip 280ms ease 1100ms forwards !important;
+  }
+  .intro-scene {
+    opacity: 0.2;
+  }
+  .intro-stamp,
+  .intro-tag {
+    opacity: 1;
+  }
+  .intro-word {
+    transform: none;
+  }
+  .keeper-calm {
+    opacity: 1;
+  }
+  .keeper-stressed,
+  .intro-hud {
+    opacity: 0;
+  }
+}
