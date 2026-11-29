@@ -1,5 +1,6 @@
 import type { Catalogue, ConversationState, InsightEvent, Qty } from "./types";
 import { rateFor, skuById, toBaseQty } from "./stock";
+import { productLabel } from "./llm";
 
 // Hesitation becomes data: what buyers asked for and did not get, what they
 // swapped and why, and which brands they name.
@@ -13,7 +14,9 @@ export function insightsFromCall(state: ConversationState, catalogue: Catalogue,
   for (const c of state.candidates) {
     const sku = c.skuId ? skuById(catalogue, c.skuId) : undefined;
     if (c.unknown) {
-      events.push({ kind: "not_stocked", at, buyerType: state.buyerType, label: c.label, qty: c.qty });
+      // Shown to every visitor on the shared view, so only a short, plain product name is kept.
+      const label = productLabel(c.label);
+      if (label) events.push({ kind: "not_stocked", at, buyerType: state.buyerType, label, qty: c.qty });
       continue;
     }
     if (!sku) continue;
@@ -82,9 +85,12 @@ export function summarize(events: InsightEvent[], catalogue: Catalogue, date: st
       row.value += e.value ?? 0;
       lost.set(e.label, row);
     } else if (e.kind === "not_stocked") {
-      const row = notStocked.get(e.label) ?? { label: e.label, asks: 0 };
+      // Cleaned again here so events stored before labels were cleaned on the way in are safe too.
+      const label = productLabel(e.label);
+      if (!label) continue;
+      const row = notStocked.get(label) ?? { label, asks: 0 };
       row.asks++;
-      notStocked.set(e.label, row);
+      notStocked.set(label, row);
     } else if (e.kind === "swap") {
       const to = e.chosenSkuId ? skuById(catalogue, e.chosenSkuId)?.name ?? e.chosenSkuId : "?";
       const key = `${e.label}>${to}>${e.reason}`;

@@ -1,9 +1,13 @@
-import { error, json, MAX_TEXT, readJson, visitorId } from "@/server/http";
+import { error, guarded, json, MAX_TEXT, readJson, visitorId } from "@/server/http";
 import { addUtterance, getSession, sessionView } from "@/server/store";
 
 /** Add one line of the call. Body: {speaker: "buyer"|"seller", text, confidence?: 0..1}. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const id = (await ctx.params).id;
+  return guarded(() => addLine(req, id));
+}
+
+async function addLine(req: Request, id: string): Promise<Response> {
   const session = await getSession(id);
   if (!session) return error(404, "no such session");
   if (session.result) return error(409, "order already confirmed");

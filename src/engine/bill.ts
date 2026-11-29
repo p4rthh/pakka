@@ -1,9 +1,23 @@
-import type { Bill, BillLine, Catalogue, ConfirmIssue, ConversationState, PackingSlip } from "./types";
+import type { Bill, BillLine, Candidate, Catalogue, ConfirmIssue, ConversationState, PackingSlip } from "./types";
 import { rateFor, skuById, toBaseQty } from "./stock";
 import { spokenQty } from "./readback";
 import { billDelivery } from "./delivery";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Most base units (kg, litre, packet...) one bill line may carry; more is a mishearing, not an order. */
+export const MAX_LINE_QTY = 10_000;
+
+/** Issues that stop Confirm until the order changes; "Bill what is clear" is not offered for them. */
+export const NOTHING_TO_BILL = ["nothing confirmed yet", "nothing ready to bill"];
+
+/** Quantity in base units if this candidate can go on the bill as it stands, else null. */
+function billableQty(c: Candidate, catalogue: Catalogue): number | null {
+  if (c.state !== "confirmed" || !c.skuId || !c.qty || c.unavailable) return null;
+  const sku = skuById(catalogue, c.skuId);
+  const base = sku ? toBaseQty(sku, c.qty) : null;
+  return base !== null && base > 0 && base <= MAX_LINE_QTY ? base : null;
+}
 
 /** Problems that must be fixed (or overridden) before the shopkeeper's Confirm produces a bill. */
 export function confirmIssues(state: ConversationState, catalogue: Catalogue): ConfirmIssue[] {
@@ -19,12 +33,20 @@ export function confirmIssues(state: ConversationState, catalogue: Catalogue): C
       continue;
     }
     const sku = skuById(catalogue, c.skuId);
-    if (sku && toBaseQty(sku, c.qty) === null) {
+    const base = sku ? toBaseQty(sku, c.qty) : null;
+    if (sku && base === null) {
       issues.push({ candidateId: c.id, label: c.label, problem: `cannot sell ${sku.name} by ${c.qty.unit}` });
+    } else if (sku && base !== null && base <= 0) {
+      issues.push({ candidateId: c.id, label: c.label, problem: "quantity too small: check it" });
+    } else if (sku && base !== null && base > MAX_LINE_QTY) {
+      issues.push({ candidateId: c.id, label: c.label, problem: `${spokenQty(c.qty)} looks misheard: check the quantity` });
     }
   }
   if (!state.candidates.some((c) => c.state === "confirmed" && c.skuId && !c.unavailable)) {
-    issues.push({ candidateId: "", label: "order", problem: "nothing confirmed yet" });
+    issues.push({ candidateId: "", label: "order", problem: NOTHING_TO_BILL[0] });
+  } else if (!state.candidates.some((c) => billableQty(c, catalogue) !== null)) {
+    // Items are confirmed but none can be billed yet (quantity missing or wrong): forcing would bill nothing.
+    issues.push({ candidateId: "", label: "order", problem: NOTHING_TO_BILL[1] });
   }
   return issues;
 }
@@ -39,11 +61,9 @@ export interface BillMeta {
 export function buildBill(state: ConversationState, catalogue: Catalogue, meta: BillMeta): Bill {
   const lines: BillLine[] = [];
   for (const c of state.candidates) {
-    if (c.state !== "confirmed" || !c.skuId || !c.qty || c.unavailable) continue;
-    const sku = skuById(catalogue, c.skuId);
-    if (!sku) continue;
-    const baseQty = toBaseQty(sku, c.qty);
-    if (baseQty === null) continue;
+    const baseQty = billableQty(c, catalogue);
+    if (baseQty === null || !c.qty) continue;
+    const sku = skuById(catalogue, c.skuId!)!;
     const list = rateFor(sku, state.buyerType);
     // Mol-bhav: the rate the buyer accepted after the seller agreed. Never above the list rate.
     const bargained = c.agreedRate !== undefined && c.agreedRate > 0 && c.agreedRate < list;

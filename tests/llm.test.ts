@@ -51,7 +51,7 @@ describe("resolveLlmConfig", () => {
 });
 
 describe("parseLlmActions", () => {
-  it("keeps valid actions, drops unknown SKU ids and junk", () => {
+  it("keeps valid actions, drops refs with unknown SKU ids and junk", () => {
     const raw = `Sure! {"actions":[
       {"type":"confirm","ref":{"label":"kolam","skuIds":["rice-kolam","made-up"]},"qty":{"value":"5","unit":"kg"}},
       {"type":"reject","ref":{"label":"x","skuIds":["nope"]},"reason":"price"},
@@ -59,12 +59,14 @@ describe("parseLlmActions", () => {
       {"type":"set_qty","ref":{"label":"lux","skuIds":["soap-lux"]}},
       {"type":"agree"}
     ]}`;
-    expect(parseLlmActions(raw, catalogue)).toEqual({
-      actions: [
-        { type: "confirm", ref: { label: "kolam", skuIds: ["rice-kolam"], categoryOnly: undefined, category: "rice" }, qty: { value: 5, unit: "kg" } },
-        { type: "agree" },
-      ],
-      dropped: 3,
+    // A ref naming an invented SKU next to a real one is dropped whole: keeping only the real id would
+    // turn the model's guess into a confident single product.
+    expect(parseLlmActions(raw, catalogue)).toEqual({ actions: [{ type: "agree" }], dropped: 4 });
+    const clean = raw.replace(',"made-up"', "");
+    expect(parseLlmActions(clean, catalogue).actions[0]).toEqual({
+      type: "confirm",
+      ref: { label: "kolam", skuIds: ["rice-kolam"], categoryOnly: undefined, category: "rice" },
+      qty: { value: 5, unit: "kg" },
     });
   });
   it("throws on an unsupported unit; an empty list is a valid no-op", () => {

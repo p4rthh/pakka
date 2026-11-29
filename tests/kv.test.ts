@@ -79,12 +79,12 @@ describe("Upstash Kv", () => {
 describe("per-visitor LLM rate limit", () => {
   it("reads limits from env, 0 meaning unlimited, junk meaning the default", () => {
     expect(rateLimitFromEnv({})).toEqual(DEFAULT_RATE_LIMIT);
-    expect(rateLimitFromEnv({ PAKKA_LLM_RATE_PER_MIN: "0", PAKKA_LLM_RATE_PER_DAY: "abc" })).toEqual({ perMinute: 0, perDay: DEFAULT_RATE_LIMIT.perDay });
+    expect(rateLimitFromEnv({ PAKKA_LLM_RATE_PER_MIN: "0", PAKKA_LLM_RATE_PER_DAY: "abc" })).toEqual({ perMinute: 0, perDay: DEFAULT_RATE_LIMIT.perDay, globalPerDay: DEFAULT_RATE_LIMIT.globalPerDay });
   });
 
   it("allows N lines a minute per visitor, then resets next minute", async () => {
     const kv = memoryKv();
-    const limit = { perMinute: 2, perDay: 0 };
+    const limit = { perMinute: 2, perDay: 0, globalPerDay: 0 };
     const t0 = Date.UTC(2026, 11, 1, 10, 0, 5);
     const take = (v: string, t = t0) => takeLlmLine(kv, v, limit, t);
     expect([(await take("a")).ok, (await take("a")).ok, (await take("a")).ok]).toEqual([true, true, false]);
@@ -95,7 +95,7 @@ describe("per-visitor LLM rate limit", () => {
 
   it("caps lines per UTC day", async () => {
     const kv = memoryKv();
-    const limit = { perMinute: 0, perDay: 3 };
+    const limit = { perMinute: 0, perDay: 3, globalPerDay: 0 };
     const day = Date.UTC(2026, 11, 1, 9);
     for (let i = 0; i < 3; i++) expect((await takeLlmLine(kv, "a", limit, day + i * 3_600_000)).ok).toBe(true);
     expect(await takeLlmLine(kv, "a", limit, day + 4 * 3_600_000)).toEqual({ ok: false, reason: "3 lines a day" });

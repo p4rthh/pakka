@@ -186,7 +186,7 @@ export function openAiCompatibleClient(o: OpenAiCompatibleOptions): LlmClient {
   const fetchImpl = o.fetchImpl ?? fetch;
   const url = `${o.baseUrl.replace(/\/+$/, "")}/chat/completions`;
   let optional = true;
-  const send = (system: string, user: string) =>
+  const send = (system: string, user: string, signal: AbortSignal) =>
     fetchImpl(url, {
       method: "POST",
       headers: { "content-type": "application/json", ...(o.apiKey ? { authorization: `Bearer ${o.apiKey}` } : {}) },
@@ -200,15 +200,17 @@ export function openAiCompatibleClient(o: OpenAiCompatibleOptions): LlmClient {
         ],
         ...(optional ? { response_format: { type: "json_object" }, ...o.extraBody } : {}),
       }),
-      signal: AbortSignal.timeout(o.timeoutMs ?? LLM_TIMEOUT_MS),
+      signal,
     });
   return {
     name: `${o.provider}:${o.model}`,
     async complete(system, user) {
-      let res = await send(system, user);
+      // One deadline for the whole call, so the retry below cannot double a slow provider's time.
+      const signal = AbortSignal.timeout(o.timeoutMs ?? LLM_TIMEOUT_MS);
+      let res = await send(system, user, signal);
       if (res.status === 400 && optional) {
         optional = false;
-        res = await send(system, user);
+        res = await send(system, user, signal);
       }
       if (!res.ok) throw httpError(o.provider, res);
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
@@ -407,16 +409,31 @@ function deliveryBrief(state: ConversationState): string {
   return rs(d.charge);
 }
 
+/** Longest newest line sent to the model; a spoken order line is far shorter. Keeps a pasted essay from spending the quota. */
+export const PROMPT_LINE_CHARS = 300;
+/** Longest earlier line kept as context. */
+export const PROMPT_RECENT_CHARS = 150;
+
+const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+
 /** The per-line part of the prompt; the catalogue lives in systemPromptFor. */
 export function buildUserPrompt(state: ConversationState, speaker: string, text: string): string {
-  const recent = state.transcript.slice(-8).map((l) => `${l.speaker}: ${l.text}`).join("\n");
+  const recent = state.transcript
+    .slice(-8)
+    .map((l) => `${l.speaker}: ${clip(l.text, PROMPT_RECENT_CHARS)}`)
+    .join("\n");
   return [
     `ORDER SO FAR (phase: ${state.phase}):\n${orderBrief(state)}`,
     `DELIVERY CHARGE: ${deliveryBrief(state)}`,
     `RECENT LINES:\n${recent || "(call just started)"}`,
-    `NEWEST LINE -> ${speaker}: ${text}`,
+    `NEWEST LINE -> ${speaker}: ${clip(text, PROMPT_LINE_CHARS)}`,
   ].join("\n\n");
 }
+
+/** A spoken quantity above this is a mishearing or a prank, never an order line. */
+const MAX_QTY_VALUE = 100_000;
+/** Longest name kept for a product not in the catalogue (it is shown on the shared insights view). */
+const MAX_LABEL_CHARS = 40;
 
 const UNITS = new Set<Unit>(["kg", "gram", "litre", "packet", "piece", "bori", "dabba"]);
 const REASONS = new Set<RejectReason>(["price", "changed-mind", "swapped", "declined-substitute", "other"]);
@@ -427,7 +444,7 @@ function vQty(q: unknown): Qty | undefined {
   if (typeof q !== "object") throw new Error(`invalid qty ${JSON.stringify(q)}`);
   const o = q as { value?: unknown; unit?: unknown };
   const value = typeof o.value === "string" && o.value.trim() ? Number(o.value) : o.value;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) throw new Error(`invalid qty ${JSON.stringify(q)}`);
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > MAX_QTY_VALUE) throw new Error(`invalid qty ${JSON.stringify(q)}`);
   if (o.unit === undefined || o.unit === null || o.unit === "") return { value };
   if (typeof o.unit !== "string" || !UNITS.has(o.unit as Unit)) throw new Error(`unsupported unit ${JSON.stringify(o.unit)}`);
   return { value, unit: o.unit as Unit };
@@ -439,8 +456,9 @@ function vRef(r: unknown, catalogue: Catalogue): ItemRef | null {
   if (!r || typeof r !== "object") return null;
   const o = r as { label?: unknown; skuIds?: unknown; categoryOnly?: unknown; category?: unknown };
   const known = new Set(catalogue.skus.map((s) => s.id));
-  const ids = Array.isArray(o.skuIds) ? o.skuIds.filter((x): x is string => typeof x === "string" && known.has(x)) : [];
-  if (!ids.length) return null;
+  // Every id must be a real SKU: dropping an invented one could turn an ambiguous ref into a confident one.
+  if (!Array.isArray(o.skuIds) || !o.skuIds.length || !o.skuIds.every((x) => typeof x === "string" && known.has(x))) return null;
+  const ids = o.skuIds as string[];
   const cats = new Set(ids.map((id) => catalogue.skus.find((s) => s.id === id)!.category));
   return {
     label: typeof o.label === "string" && o.label ? o.label : ids[0],
@@ -473,6 +491,29 @@ function vCharge(p: unknown): number | undefined | null {
 /** Action types a seller line may produce; the rest only come from the buyer. */
 const SELLER_ONLY = new Set<Action["type"]>(["price_offer", "price_refuse", "delivery_set", "delivery_offer", "delivery_refuse"]);
 const SELLER_ACTIONS = new Set<Action["type"]>(["suggest", "readback", ...SELLER_ONLY]);
+/** Seller actions a buyer line can never produce (offering products and reading the order back are the shop's). */
+const NOT_FROM_BUYER = SELLER_ACTIONS;
+
+/**
+ * A product name as the buyer said it, made safe for the shared insights view: letters, digits and
+ * spaces only (any script), at most a few words. Model output is untrusted, and a prompt-injected
+ * "product name" would otherwise be shown to every visitor.
+ */
+export function productLabel(raw: string): string {
+  const words = raw
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4);
+  let label = "";
+  for (const w of words) {
+    const next = label ? `${label} ${w}` : w;
+    if (next.length > MAX_LABEL_CHARS) break;
+    label = next;
+  }
+  return label.toLowerCase();
+}
 
 export interface ParsedLlmActions {
   actions: Action[];
@@ -551,9 +592,11 @@ export function parseLlmActions(output: string, catalogue: Catalogue): ParsedLlm
         if (ids.length) out.push({ type: "suggest", skuIds: ids });
         break;
       }
-      case "unknown_product":
-        if (typeof a.label === "string" && a.label.trim()) out.push({ type: "unknown_product", label: a.label.trim(), qty: vQty(a.qty), asked: a.asked === true });
+      case "unknown_product": {
+        const label = typeof a.label === "string" ? productLabel(a.label) : "";
+        if (label) out.push({ type: "unknown_product", label, qty: vQty(a.qty), asked: a.asked === true });
         break;
+      }
       case "readback":
         out.push({ type: "readback" });
         break;
@@ -658,7 +701,7 @@ export function llmExtractor(clients: LlmClient | LlmClient[], opts: LlmExtracto
           if (dropped > 0) throw new Error(`${dropped} model action(s) failed validation`);
           // Seller lines may only offer, read back or answer a bargain; never let a model confirm (or accept a
           // price) on the buyer's behalf, nor let a buyer line invent a seller's price offer.
-          const allowed = utterance.speaker === "seller" ? actions.filter((a) => SELLER_ACTIONS.has(a.type)) : actions.filter((a) => !SELLER_ONLY.has(a.type));
+          const allowed = utterance.speaker === "seller" ? actions.filter((a) => SELLER_ACTIONS.has(a.type)) : actions.filter((a) => !NOT_FROM_BUYER.has(a.type));
           return { actions: allowed, by: client.name };
         } catch (err) {
           const wait = cooldownMs(err);

@@ -91,7 +91,7 @@ describe("LLM use from the store", () => {
     expect([first, second, third].map((r) => r.ok && r.line.extractor)).toEqual(["gemini:gemini-3.5-flash-lite", "rules", "rules"]);
     expect(g.calls()).toBe(1);
     const warnings = (await getSession(s.id))!.state.warnings;
-    expect(warnings.filter((w) => /LLM limit for this visitor reached \(1 lines a minute\)/.test(w))).toHaveLength(1);
+    expect(warnings.filter((w) => /LLM limit reached \(1 lines a minute\)/.test(w))).toHaveLength(1);
     // Another visitor still gets the model.
     const other = await createSession({ mode: "auto" });
     expect(await addUtterance(other.id, { speaker: "buyer", text: "Kolam 5 kilo de do" }, "v2")).toMatchObject({ ok: true, line: { extractor: "gemini:gemini-3.5-flash-lite" } });
@@ -102,7 +102,7 @@ describe("LLM use from the store", () => {
     expect(llmStatus()).toMatchObject({
       provider: "gemini",
       chain: [{ provider: "gemini" }, { provider: "anthropic" }],
-      rateLimit: { perMinute: 20, perDay: 150 },
+      rateLimit: { perMinute: 20, perDay: 40, globalPerDay: 200 },
     });
   });
 });

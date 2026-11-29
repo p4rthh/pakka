@@ -11,10 +11,32 @@ import type { DemoState, InputMode, ScriptFull, ScriptMeta, SessionView, Status 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function api<T>(path: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: T }> {
-  const res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-  return { ok: res.ok, status: res.status, data: (await res.json()) as T };
+type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; data: Partial<T> & { error?: string }; error: string };
+
+/**
+ * Call the API. Never throws: a network failure, a non-JSON body (a platform error page) or a
+ * non-2xx status comes back as ok:false with a message the page can show.
+ */
+export async function api<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+  } catch {
+    return { ok: false, status: 0, data: {}, error: "No connection to the server. Check the network and try again." };
+  }
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* not JSON */
+  }
+  const body = (data && typeof data === "object" ? data : {}) as Partial<T> & { error?: string };
+  if (res.ok && data !== null) return { ok: true, status: res.status, data: data as T };
+  return { ok: false, status: res.status, data: body, error: body.error ?? `The server had a problem (error ${res.status}). Try again.` };
 }
+
+/** Calls are kept for a day; after that (or a server restart without Redis) the session is gone. */
+const EXPIRED = "This call has expired. Start a new call to carry on.";
 
 export function useDesk() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -46,16 +68,17 @@ export function useDesk() {
   speakerRef.current = speaker;
 
   const loadInsights = useCallback(async () => {
-    setInsights((await api<DailyInsights>("/api/insights")).data);
+    const r = await api<DailyInsights>("/api/insights");
+    if (r.ok) setInsights(r.data);
   }, []);
 
   useEffect(() => {
     const q = Number(new URLSearchParams(window.location.search).get("speed"));
     if (q > 0) setSpeed(q);
-    void api<Status>("/api/status").then((r) => setStatus(r.data));
-    void api<ScriptMeta[]>("/api/demo-scripts").then((r) => setScripts(r.data));
-    void api<{ skus: Array<{ id: string; name: string }> }>("/api/catalogue").then((r) =>
-      setSkuNames(Object.fromEntries(r.data.skus.map((s) => [s.id, s.name]))),
+    void api<Status>("/api/status").then((r) => r.ok && setStatus(r.data));
+    void api<ScriptMeta[]>("/api/demo-scripts").then((r) => r.ok && setScripts(r.data));
+    void api<{ skus: Array<{ id: string; name: string }> }>("/api/catalogue").then(
+      (r) => r.ok && setSkuNames(Object.fromEntries(r.data.skus.map((s) => [s.id, s.name]))),
     );
     void loadInsights();
   }, [loadInsights]);
@@ -67,6 +90,10 @@ export function useDesk() {
       const gen = ++callGen.current;
       const r = await api<SessionView>("/api/sessions", { method: "POST", body: JSON.stringify(opts) });
       if (gen !== callGen.current) return null;
+      if (!r.ok) {
+        setMessage(r.error);
+        return null;
+      }
       sessionRef.current = r.data;
       setSession(r.data);
       setIssues(null);
@@ -80,16 +107,34 @@ export function useDesk() {
       ? sessionRef.current
       : newSession({ buyerType, buyerName, buyerPhone, mode: "auto" });
 
-  const send = useCallback(async (s: SessionView, sp: Speaker, text: string, confidence?: number) => {
+  /** The server no longer has this call: stop listening and clear it, so the next line starts a fresh call. */
+  const dropExpired = () => {
+    callGen.current++;
+    runToken.current++;
+    speech.current?.stop();
+    speech.current = null;
+    setListening(false);
+    setInterim(null);
+    sessionRef.current = null;
+    setSession(null);
+    setIssues(null);
+    setMessage(EXPIRED);
+  };
+
+  const send = useCallback(async (s: SessionView, sp: Speaker, text: string, confidence?: number): Promise<boolean> => {
     const r = await api<{ session: SessionView; error?: string }>(`/api/sessions/${s.id}/utterances`, {
       method: "POST",
       body: JSON.stringify({ speaker: sp, text, confidence }),
     });
-    if (sessionRef.current?.id !== s.id) return; // call was replaced meanwhile
+    if (sessionRef.current?.id !== s.id) return false; // call was replaced meanwhile
     if (r.ok) {
       sessionRef.current = r.data.session;
       setSession(r.data.session);
-    } else setMessage(r.data.error ?? `error ${r.status}`);
+      return true;
+    }
+    if (r.status === 404) dropExpired();
+    else setMessage(r.error);
+    return false;
   }, []);
 
   const stopAll = () => {
@@ -106,8 +151,13 @@ export function useDesk() {
     stopAll();
     setScriptId(id);
     const token = ++runToken.current;
-    const script = (await api<ScriptFull>(`/api/demo-scripts/${id}`)).data;
+    const r = await api<ScriptFull>(`/api/demo-scripts/${id}`);
     if (token !== runToken.current) return;
+    if (!r.ok) {
+      setMessage(r.error);
+      return;
+    }
+    const script = r.data;
     setBuyerType(script.buyerType);
     setBuyerName(script.buyerName);
     setBuyerPhone(script.buyerPhone);
@@ -125,7 +175,10 @@ export function useDesk() {
       }
       if (token !== runToken.current) return;
       setInterim(null);
-      await send(s, line.speaker, line.text);
+      if (!(await send(s, line.speaker, line.text))) {
+        if (token === runToken.current) setDemoState("stopped");
+        return;
+      }
     }
     if (token === runToken.current) setDemoState("finished");
   };
@@ -171,7 +224,8 @@ export function useDesk() {
     if (!submitted.trim()) return;
     const s = await ensureSession();
     if (!s) return;
-    await send(s, speaker, submitted);
+    // On failure the line stays in the box so it can be sent again.
+    if (!(await send(s, speaker, submitted))) return;
     // Keep anything typed while the request was in flight.
     setTyped((cur) => (cur === submitted ? "" : cur));
   };
@@ -179,10 +233,12 @@ export function useDesk() {
   const readBack = async () => {
     if (!session) return;
     const r = await api<SessionView>(`/api/sessions/${session.id}/readback`, { method: "POST" });
-    if (r.ok && sessionRef.current?.id === session.id) {
+    if (sessionRef.current?.id !== session.id) return;
+    if (r.ok) {
       sessionRef.current = r.data;
       setSession(r.data);
-    }
+    } else if (r.status === 404) dropExpired();
+    else setMessage(r.error);
   };
 
   const confirm = async (force = false) => {
@@ -197,7 +253,9 @@ export function useDesk() {
       setSession(r.data.session);
       setIssues(null);
       void loadInsights();
-    } else setIssues(r.data.issues ?? []);
+    } else if (!r.ok && r.status === 409 && r.data.issues) setIssues(r.data.issues);
+    else if (!r.ok && r.status === 404) dropExpired();
+    else setMessage(r.ok ? "The server had a problem. Try again." : r.error);
   };
 
   const startNewCall = () => {

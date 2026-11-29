@@ -8,7 +8,7 @@ export type { Extractor, ExtractInput, ExtractOutcome, ProcessOptions, ProcessRe
 export { extractRules } from "./rules";
 export { parseUtterance, tokenize } from "./parse";
 export { buildReadback, spokenQty } from "./readback";
-export { buildBill, buildPackingSlip, confirmIssues, whatsappLink, whatsappText } from "./bill";
+export { buildBill, buildPackingSlip, confirmIssues, whatsappLink, whatsappText, MAX_LINE_QTY, NOTHING_TO_BILL } from "./bill";
 export { insightsFromCall, summarize } from "./insights";
 export { listRateOf, liveOffer, openDeal, validRate, MIN_RATE_SHARE } from "./bargain";
 export { billDelivery, deliveryDue, validCharge, MAX_DELIVERY } from "./delivery";

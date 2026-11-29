@@ -191,7 +191,10 @@ function buyerBargain(clauses: Clause[], state: ConversationState, catalogue: Ca
 
   const deal = recentDeal(state);
   const focus = state.candidates.find((c) => c.id === state.focusId && c.skuId && c.state !== "rejected");
-  const ref = namedItem(clauses, state) ?? (deal ? candRef(deal) : focus ? candRef(focus) : undefined);
+  // The item named where the haggling is said wins over one named elsewhere in the line
+  // ("Kolam theek hai, Fortune tel thoda kam karo" haggles over the oil).
+  const hagglingSaid = clauses.filter((c) => cueIn(c, "bargain") || c.els.some((e) => e.k === "price"));
+  const ref = namedItem(hagglingSaid, state) ?? namedItem(clauses, state) ?? (deal ? candRef(deal) : focus ? candRef(focus) : undefined);
   const list = ref && listRate(ref, state, catalogue);
   if (!ref || list === undefined) return { clauses, before: [], after: [] };
   const haggling = (c: Clause) => cueIn(c, "bargain") || c.els.some((e) => e.k === "price" && e.value < list);
@@ -285,6 +288,9 @@ function sellerDelivery(clauses: Clause[], state: ConversationState): Action | n
     const offerCue = clauses.some((c) => cueIn(c, "offer"));
     if (due !== undefined && price < due && (offerCue || disputed || free)) return { type: "delivery_offer", price };
     if (price === due) return disputed ? { type: "delivery_refuse" } : null; // "delivery 30 hi lagega": the figure stands
+    // "Chalo 40 rupaye delivery" is offer phrasing: an offer never raises the charge, so a higher
+    // figure said that way changes nothing (the seller keeps the charge if it was disputed).
+    if (due !== undefined && price > due && offerCue) return disputed ? { type: "delivery_refuse" } : null;
     // Stating the charge, or explicitly raising it.
     return { type: "delivery_set", price };
   }
@@ -415,12 +421,16 @@ export function extractRules(utt: Utterance, state: ConversationState, catalogue
         } else actions.push({ type: "ask", ref, qty });
         continue;
       }
+      // A named drop also takes the item off the pending list, so a later "de do" in the same line
+      // ("Kolam aur Daawat, Kolam nahi, Daawat de do") does not put it back.
       if (cues.has("swap")) {
         actions.push({ type: "reject", ref, reason: "swapped" });
+        pending = pending.filter((p) => !sameRef(p, ref));
         continue;
       }
       if (cues.has("neg") || cues.has("priceneg")) {
         actions.push({ type: "reject", ref, reason: cues.has("priceneg") ? "price" : "changed-mind" });
+        pending = pending.filter((p) => !sameRef(p, ref));
         continue;
       }
       if (cues.has("commit") || cues.has("accept") || qty) {

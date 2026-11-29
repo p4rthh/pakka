@@ -124,8 +124,10 @@ function editDistanceAtMostOne(a: string, b: string): boolean {
 }
 
 function parseNumberToken(tok: string): number | null {
-  if (/^\d+(\.\d+)?$/.test(tok)) return Number(tok);
-  return null;
+  if (!/^\d+(\.\d+)?$/.test(tok)) return null;
+  // "0 kilo" is never an order quantity (or a price): leave it unread so the item is flagged, not billed at zero.
+  const n = Number(tok);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /** Number at position i (digits or words, incl. "sawa 2", "sadhe 3", "ek sau"). */

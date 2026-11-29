@@ -22,6 +22,23 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
 
 export const MAX_TEXT = 2000;
 
+/** Thrown by the store when another request holds a session for too long. */
+export const SESSION_BUSY = "session busy, try again";
+
+/**
+ * Run a route handler. A storage outage (Redis down or over quota) or a session still busy with
+ * another line answers a JSON 503 the page can show, instead of a bare 500 with no body.
+ */
+export async function guarded(fn: () => Promise<Response>): Promise<Response> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error("pakka api error:", (err as Error)?.message ?? err);
+    const busy = (err as Error)?.message === SESSION_BUSY;
+    return error(503, busy ? SESSION_BUSY : "service unavailable, try again in a moment");
+  }
+}
+
 /**
  * A stable, non-reversible id for the caller, used only to key the per-visitor LLM limit.
  * Vercel and most proxies put the client address first in x-forwarded-for.
