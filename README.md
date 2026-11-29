@@ -40,11 +40,13 @@ Requires Node 20+ (Node 22 is used in Docker).
 ```bash
 npm test                         # engine unit tests (vitest)
 npx playwright install chromium  # once
-npx playwright test              # builds, starts on :3100, runs e2e/demo.spec.ts
+npx playwright test              # builds, starts on :3100, runs e2e/ (demo calls and the guided tour)
 npm run bench:llm                # the 24 demo-script lines through each configured LLM provider (see below)
 ```
 
 ## Using the prototype
+
+The first time a browser opens the shop screen (`/`) or Behind the call (`/behind`), a short guided tour spotlights each control and follows one demo call from Demo B to the pakka bill. It never blocks the page: every click goes through to the app, and the call plays exactly as it does without the tour. Next, Back and Skip are on the card; the arrow keys step and Esc skips. It opens on its own once per view per browser (`localStorage` keys `pakka-tour-shop` and `pakka-tour-behind`); the **Tour** button in the top bar replays it.
 
 The page has three input modes. All three feed the same engine.
 
@@ -116,7 +118,7 @@ src/data/        seeded catalogue (42 SKUs of a Mumbai kirana/wholesaler) and de
 src/server/      session + insight store (Upstash Redis or in memory), per-visitor LLM rate limit
 src/app/api/     HTTP API (below)
 src/telephony/   Exotel / Twilio webhook adapters (stubbed, documented)
-src/ui/          the minimal console (replaceable as a whole) + Web Speech wrapper
+src/ui/          the minimal console (replaceable as a whole) + Web Speech wrapper + first-visit tour (src/ui/tour/)
 ```
 
 Extractors share one small action vocabulary: `browse`, `ask`, `confirm`, `reject`, `set_qty`, `accept_focus`, `reject_focus`, `suggest`, `unknown_product`, `readback` and `agree`, plus four mol-bhav actions: `price_ask` (buyer), `price_offer` and `price_refuse` (seller), and `price_accept` (buyer), and five delivery-charge actions: `delivery_set`, `delivery_offer` and `delivery_refuse` (seller), and `delivery_ask` and `delivery_accept` (buyer). The rule-based and LLM paths are therefore interchangeable, and the reducer, bill and insights code is shared. Seller lines can only offer products, start the read-back, offer or refuse a price, or state, lower or keep the delivery charge. They never confirm anything or accept a price on the buyer's behalf. Buyer lines can never make a price offer or set the delivery charge.
