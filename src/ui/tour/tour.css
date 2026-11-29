@@ -175,14 +175,15 @@
   }
 }
 
+/* Grows evenly on every side (scale would stretch wide targets more). */
 @keyframes tour-pulse {
   0% {
     opacity: 0.9;
-    transform: scale(1);
+    inset: -2px;
   }
   100% {
     opacity: 0;
-    transform: scale(1.06);
+    inset: -10px;
   }
 }
 
