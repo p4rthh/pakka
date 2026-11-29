@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import { buildStockCard, categoryLabel, skuById } from "./stock";
 import { buildReadback } from "./readback";
+import { listRateOf, liveOffer, openDeal, validRate } from "./bargain";
 
 // Pure reducer: (state, actions) -> new state. All conversation memory lives
 // here: candidate states, quantities, corrections, focus for "chalega"/"nahi"
@@ -201,6 +202,17 @@ function skuRef(ctx: Ctx, skuId: string): ItemRef {
   return { label: sku?.spoken ?? skuId, skuIds: [skuId], category: sku?.category };
 }
 
+/** The item a price action is about: the named one, else the open mol-bhav, else the item last talked about. */
+function priceTarget(state: ConversationState, ref: ItemRef | undefined, ctx: Ctx, create: boolean): Candidate | undefined {
+  if (ref) {
+    if (ref.skuIds.length !== 1) return findCandidate(state, ref);
+    return create ? upsert(state, ref, ctx) : findCandidate(state, ref);
+  }
+  return openDeal(state) ?? state.candidates.find((c) => c.id === state.focusId);
+}
+
+const rs = (n: number) => `₹${n}`;
+
 function applyOne(state: ConversationState, a: Action, ctx: Ctx) {
   switch (a.type) {
     case "browse": {
@@ -287,6 +299,53 @@ function applyOne(state: ConversationState, a: Action, ctx: Ctx) {
       }
       if (a.qty) setQty(c, a.qty, ctx, state);
       state.focusId = c.id;
+      return;
+    }
+    case "price_ask": {
+      const c = priceTarget(state, a.ref, ctx, true);
+      const list = c && listRateOf(state, ctx.catalogue, c);
+      if (!c || list === undefined || c.state === "rejected") return;
+      const asked = validRate(a.price, list) ? a.price : undefined;
+      c.bargain = { status: "asked", asked, at: ctx.index };
+      note(c, ctx, `mol-bhav: buyer asks ${asked ? rs(asked) : "for less"} (list ${rs(c.agreedRate ?? list)})`, state);
+      return;
+    }
+    case "price_offer": {
+      const c = priceTarget(state, a.ref, ctx, true);
+      const list = c && listRateOf(state, ctx.catalogue, c);
+      if (!c || list === undefined || c.state === "rejected") return;
+      const open = c.bargain?.status === "asked" || c.bargain?.status === "offered";
+      const price = a.price ?? (open ? c.bargain!.asked : undefined);
+      if (!validRate(price, list)) {
+        if (price !== undefined && price > 0 && price < list) state.warnings.push(`Offer of ${rs(price)} for ${c.label} ignored: too far below list ${rs(list)}, likely misheard`);
+        return;
+      }
+      if (c.agreedRate !== undefined && price >= c.agreedRate) return; // already agreed lower
+      c.bargain = { status: "offered", asked: open ? c.bargain!.asked : undefined, offered: price, offeredAt: ctx.index, at: ctx.index };
+      note(c, ctx, `mol-bhav: seller offers ${rs(price)} (list ${rs(list)}), waiting for buyer`, state);
+      return;
+    }
+    case "price_refuse": {
+      const c = priceTarget(state, a.ref, ctx, false);
+      if (!c || !(c.bargain?.status === "asked" || c.bargain?.status === "offered")) return;
+      c.bargain = { ...c.bargain, status: "refused", offered: undefined, offeredAt: undefined, at: ctx.index };
+      const list = listRateOf(state, ctx.catalogue, c);
+      note(c, ctx, `mol-bhav: seller refused, rate stays ${rs(c.agreedRate ?? list ?? 0)}`, state);
+      return;
+    }
+    case "price_accept": {
+      // Only the seller's live offer can be accepted; a buyer saying a price alone never changes the bill.
+      const live = liveOffer(state, ctx.index);
+      const c = a.ref ? findCandidate(state, a.ref) : live;
+      if (!c || c !== live || c.bargain?.offered === undefined) return;
+      const offered = c.bargain.offered;
+      if (a.price !== undefined && a.price !== offered) return;
+      const list = listRateOf(state, ctx.catalogue, c);
+      if (!validRate(offered, list)) return;
+      c.agreedRate = offered;
+      c.listRate = list;
+      c.bargain = { ...c.bargain, status: "agreed", at: ctx.index };
+      note(c, ctx, `mol-bhav pakka: ${rs(list!)} -> ${rs(offered)}`, state);
       return;
     }
     case "readback":

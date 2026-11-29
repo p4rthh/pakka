@@ -113,27 +113,43 @@ Action types (use catalogue ids in skuIds; several ids when the words fit severa
 - {"type":"unknown_product","label":"<words>","qty":QTY?,"asked":bool}  buyer wants something not in the catalogue
 - {"type":"readback"}  seller reads the order back ("toh final ...")
 - {"type":"agree"}  buyer accepts the read-back / says that is all ("haan sahi hai", "bas itna hi")
+Mol-bhav (bargaining). PRICE = rupees per base unit (per kg / litre / packet / piece) as a number. REF? = optional REF; omit it when the item is not named (the item being bargained over is used):
+- {"type":"price_ask","ref":REF?,"price":PRICE?}  buyer asks for a lower price ("thoda kam karo", "58 mein do", "doosri dukaan mein 55 hai", "thoda kami kara"); price = the rate the buyer wants or quotes from another shop
+- {"type":"price_offer","ref":REF?,"price":PRICE}  seller agrees to a specific lower rate ("chalo 58 laga deta hoon", "theek hai 60", "aapke liye 155"). Omit price only when the seller simply agrees to the buyer's asked price
+- {"type":"price_refuse","ref":REF?}  seller will not go lower ("nahi, fixed rate hai", "kam nahi hoga")
+- {"type":"price_accept","ref":REF?,"price":PRICE?}  buyer accepts the seller's offered rate ("theek hai, 58 pakka"). Use this, not agree/accept_focus, when the buyer's yes answers a price offer
+A price only changes when the seller offers a specific lower rate AND the buyer accepts it in their next line; a buyer's demand alone or a seller's refusal changes nothing. Never put a price into a QTY: "58 mein do" is a price ask, not 58 units. Quoting the list price is not an offer.
 REF = {"label":"<words as spoken>","skuIds":["id",...],"categoryOnly":bool?,"category":"<category id>"?}
 QTY = {"value":number,"unit":"kg"|"gram"|"litre"|"packet"|"piece"|"bori"|"dabba"} (omit unit if none was said)
 Numbers followed by rupaye/rs are prices, not quantities. Output only JSON, no prose.`;
 
 function catalogueBrief(catalogue: Catalogue): string {
   return catalogue.skus
-    .map((s) => `${s.id} | ${s.name} | ${s.category} | ${s.aliases.join(", ")} | ${s.stock > 0 ? "in stock" : "OUT OF STOCK"}`)
+    .map((s) => `${s.id} | ${s.name} | ${s.category} | ${s.aliases.join(", ")} | ${s.stock > 0 ? "in stock" : "OUT OF STOCK"} | ₹${s.price.retail} retail / ₹${s.price.wholesale} wholesale per ${s.baseUnit}`)
     .join("\n");
 }
 
 function orderBrief(state: ConversationState): string {
   if (!state.candidates.length) return "(empty)";
   return state.candidates
-    .map((c) => `${c.label} [${c.skuId ?? c.options?.join("/") ?? "unknown"}] ${c.state}${c.qty ? ` ${c.qty.value} ${c.qty.unit ?? ""}` : ""}`)
+    .map((c) => {
+      const deal =
+        c.agreedRate !== undefined
+          ? ` agreed rate ${c.agreedRate} (list ${c.listRate})`
+          : c.bargain?.status === "offered"
+            ? ` seller offered ${c.bargain.offered}, waiting for buyer`
+            : c.bargain?.status === "asked"
+              ? ` buyer asked for less${c.bargain.asked ? ` (${c.bargain.asked})` : ""}`
+              : "";
+      return `${c.label} [${c.skuId ?? c.options?.join("/") ?? "unknown"}] ${c.state}${c.qty ? ` ${c.qty.value} ${c.qty.unit ?? ""}` : ""}${deal}`;
+    })
     .join("\n");
 }
 
 export function buildUserPrompt(state: ConversationState, catalogue: Catalogue, speaker: string, text: string): string {
   const recent = state.transcript.slice(-8).map((l) => `${l.speaker}: ${l.text}`).join("\n");
   return [
-    `CATALOGUE (id | name | category | aliases | stock):\n${catalogueBrief(catalogue)}`,
+    `CATALOGUE (id | name | category | aliases | stock | list rate):\n${catalogueBrief(catalogue)}`,
     `CATEGORIES: ${catalogue.categories.map((c) => c.id).join(", ")}`,
     `ORDER SO FAR (phase: ${state.phase}):\n${orderBrief(state)}`,
     `RECENT LINES:\n${recent || "(call just started)"}`,
@@ -170,6 +186,23 @@ function vRef(r: unknown, catalogue: Catalogue): ItemRef | null {
     category: cats.size === 1 ? [...cats][0] : undefined,
   };
 }
+
+/** Omitted price -> undefined; a supplied price must be a positive finite number (string digits allowed). */
+function vPrice(p: unknown): number | undefined | null {
+  if (p === undefined || p === null) return undefined;
+  const n = typeof p === "string" && p.trim() ? Number(p.replace(/[₹,\s]/g, "")) : p;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Omitted ref -> undefined (the reducer uses the item under negotiation); a supplied ref must be valid. */
+function vOptRef(r: unknown, catalogue: Catalogue): ItemRef | undefined | null {
+  if (r === undefined || r === null) return undefined;
+  return vRef(r, catalogue);
+}
+
+/** Action types a seller line may produce; the rest only come from the buyer. */
+const SELLER_ACTIONS = new Set<Action["type"]>(["suggest", "readback", "price_offer", "price_refuse"]);
+const SELLER_ONLY = new Set<Action["type"]>(["price_offer", "price_refuse"]);
 
 export interface ParsedLlmActions {
   actions: Action[];
@@ -238,6 +271,20 @@ export function parseLlmActions(raw: string, catalogue: Catalogue): ParsedLlmAct
       case "agree":
         out.push({ type: "agree" });
         break;
+      case "price_ask":
+      case "price_offer":
+      case "price_accept": {
+        const ref = vOptRef(a.ref, catalogue);
+        const price = vPrice(a.price);
+        if (ref === null || price === null) break;
+        out.push({ type: a.type, ref, price });
+        break;
+      }
+      case "price_refuse": {
+        const ref = vOptRef(a.ref, catalogue);
+        if (ref !== null) out.push({ type: "price_refuse", ref });
+        break;
+      }
     }
   }
   return { actions: out, dropped: (parsed.actions as unknown[]).length - out.length };
@@ -252,9 +299,10 @@ export function llmExtractor(client: LlmClient): Extractor {
       // Never half-apply a line: one bad action (e.g. a reject with an unknown SKU) could leave the
       // order inconsistent, so the whole line falls back to the rule-based extractor instead.
       if (dropped > 0) throw new Error(`${dropped} model action(s) failed validation`);
-      // Seller lines may only offer or read back; never let a model confirm on the buyer's behalf.
-      if (utterance.speaker === "seller") return actions.filter((a) => a.type === "suggest" || a.type === "readback");
-      return actions;
+      // Seller lines may only offer, read back or answer a bargain; never let a model confirm (or accept a
+      // price) on the buyer's behalf, nor let a buyer line invent a seller's price offer.
+      if (utterance.speaker === "seller") return actions.filter((a) => SELLER_ACTIONS.has(a.type));
+      return actions.filter((a) => !SELLER_ONLY.has(a.type));
     },
   };
 }

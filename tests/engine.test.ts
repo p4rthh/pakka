@@ -61,21 +61,25 @@ describe("demo scripts", () => {
     expect(b.total).toBe(15430);
   });
 
-  it("(b) household: browse rice, reject Daawat on price, Kolam corrected 5 -> 10 kilo at read-back", async () => {
+  it("(b) household: browse rice, reject Daawat on price, bargain oil 165 -> 155, Kolam corrected 5 -> 10 kilo at read-back", async () => {
     const sc = demoScripts.find((s) => s.id === "b")!;
     const s = await run(sc.lines, sc.buyerType);
     expect(cand(s, "rice-daawat")).toMatchObject({ state: "rejected", reason: "price" });
     const kolam = cand(s, "rice-kolam");
     expect(kolam).toMatchObject({ state: "confirmed", qty: { value: 10, unit: "kg" } });
     expect(kolam.history.some((h) => h.note.includes("read-back correction"))).toBe(true);
-    expect(s.readback).toBe("Toh final: Kolam 10 kilo, Tata namak 1 packet, Fortune tel 1 litre. Sahi hai?");
+    expect(cand(s, "oil-fortune-sunflower")).toMatchObject({ state: "confirmed", agreedRate: 155, listRate: 165, bargain: { status: "agreed", asked: 150, offered: 155 } });
+    expect(s.readback).toBe("Toh final: Kolam 10 kilo, Tata namak 1 packet, Fortune tel 1 litre (155 rupaye litre). Sahi hai?");
+    expect(s.phase).toBe("agreed");
     const b = bill(s);
     expect(b.lines.map((l) => [l.name, l.amount])).toEqual([
       ["Wada Kolam Rice", 620],
       ["Tata Salt", 28],
-      ["Fortune Sunlite Sunflower Oil", 165],
+      ["Fortune Sunlite Sunflower Oil", 155],
     ]);
-    expect(b.total).toBe(813);
+    expect(b.lines[2]).toMatchObject({ rate: 155, listRate: 165, saving: 10 });
+    expect(b.saving).toBe(10);
+    expect(b.total).toBe(803);
   });
 
   it("(c) out-of-stock brand ask becomes a lost sale; unknown product is recorded", async () => {
@@ -333,7 +337,10 @@ describe("bill, packing slip and WhatsApp", () => {
     expect(slip.lines.map((l) => l.rack)).toEqual(["A2", "D1", "E1"]);
     const link = whatsappLink(b);
     expect(link.startsWith("https://wa.me/919820012345?text=")).toBe(true);
-    expect(decodeURIComponent(link.split("text=")[1])).toContain("Total: ₹813");
+    const text = decodeURIComponent(link.split("text=")[1]);
+    expect(text).toContain("Total: ₹803");
+    expect(text).toContain("₹155 (mol-bhav: ₹165 → ₹155/litre)");
+    expect(text).toContain("Mol-bhav mein aapki bachat: ₹10");
   });
 
   it("flags stock shortfalls on the bill", async () => {
@@ -353,5 +360,99 @@ describe("daily insights", () => {
     expect(d.swaps[0]).toMatchObject({ from: "Daawat Rozana Basmati", to: "Wada Kolam Rice", reason: "price" });
     expect(d.notStocked[0]).toMatchObject({ label: "amul butter" });
     expect(d.brandAsks.find((r) => r.brand === "Daawat")).toMatchObject({ asks: 2, bought: 0 });
+    expect(d.bargainValue).toBe(10);
+    expect(d.bargains).toEqual([{ label: "Fortune Sunlite Sunflower Oil", count: 1, given: 10 }]);
+  });
+});
+
+describe("mol-bhav (bargaining)", () => {
+  const kolam = (s: ConversationState) => cand(s, "rice-kolam");
+
+  it("seller agrees to a lower rate and the buyer accepts: the bill uses the agreed rate", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("Doosri dukaan mein 55 hai, thoda kam karo."), S("Chalo, 58 laga deta hoon."), B("Theek hai, 58 pakka.")]);
+    expect(kolam(s)).toMatchObject({ state: "confirmed", qty: { value: 5, unit: "kg" }, agreedRate: 58, listRate: 62, bargain: { status: "agreed", asked: 55, offered: 58 } });
+    const b = bill(s);
+    expect(b.lines[0]).toMatchObject({ rate: 58, listRate: 62, amount: 290, saving: 20 });
+    expect(b).toMatchObject({ total: 290, saving: 20 });
+    const ev = insightsFromCall(s, catalogue, "2026-11-27T10:00:00.000Z");
+    expect(ev.find((e) => e.kind === "bargain")).toMatchObject({ skuId: "rice-kolam", value: 20 });
+  });
+
+  it("a buyer's demand alone changes nothing, and '58 mein do' is a price, not 58 units", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("Bhaiya 58 mein do na, thoda kam karo.")]);
+    expect(kolam(s)).toMatchObject({ state: "confirmed", qty: { value: 5, unit: "kg" }, bargain: { status: "asked", asked: 58 } });
+    expect(kolam(s).agreedRate).toBeUndefined();
+    expect(bill(s)).toMatchObject({ total: 310, saving: 0 });
+  });
+
+  it("a buyer naming their own price and saying yes, with no seller offer, changes nothing", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("58 mein do."), B("Haan 58 pakka.")]);
+    expect(kolam(s).agreedRate).toBeUndefined();
+    expect(kolam(s).qty).toEqual({ value: 5, unit: "kg" });
+    expect(bill(s).total).toBe(310);
+  });
+
+  it("seller refuses ('nahi, fixed rate hai'): nothing changes and a later yes accepts nothing", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("Thoda kam karo, 58 mein do."), S("Nahi ji, fixed rate hai."), B("Theek hai.")]);
+    expect(kolam(s)).toMatchObject({ state: "confirmed", bargain: { status: "refused" } });
+    expect(kolam(s).agreedRate).toBeUndefined();
+    expect(bill(s).total).toBe(310);
+  });
+
+  it("a counter-offer: the seller's refused number is not the offer, the agreed one is", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("55 mein do."), S("55 nahi hoga, 59 laga deta hoon."), B("Chalo theek hai.")]);
+    expect(kolam(s).agreedRate).toBe(59);
+  });
+
+  it("'chalo theek hai' from the seller agrees to the buyer's own asked price", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("58 mein do."), S("Chalo theek hai."), B("Haan theek hai.")]);
+    expect(kolam(s).agreedRate).toBe(58);
+  });
+
+  it("an offer lapses when the buyer moves on without accepting it", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("Thoda kam karo."), S("Aapke liye 60 laga deta hoon."), B("Tata namak 1 packet bhi de do."), B("Theek hai.")]);
+    expect(kolam(s).agreedRate).toBeUndefined();
+    expect(kolam(s).bargain?.status).toBe("offered");
+  });
+
+  it("works on an item still kaccha: accepting with a quantity orders it at the agreed rate", async () => {
+    const s = await run([B("Kolam hai kya?"), S("Haan, 62 rupaye kilo."), B("Thoda kam karo."), S("Chalo 60 laga deta hoon."), B("Theek hai, 5 kilo de do.")]);
+    expect(kolam(s)).toMatchObject({ state: "confirmed", qty: { value: 5, unit: "kg" }, agreedRate: 60 });
+    expect(bill(s).total).toBe(300);
+  });
+
+  it("bargain during read-back: the yes accepts the price (not the order), and the read-back says the new rate", async () => {
+    const lines = [B("Kolam 5 kilo aur Tata namak 1 packet de do."), S("Toh final: Kolam 5 kilo, Tata namak 1 packet. Sahi hai?"), B("Kolam 60 mein do na."), S("Theek hai, 60."), B("Haan theek hai.")];
+    const s = await run(lines);
+    expect(kolam(s).agreedRate).toBe(60);
+    expect(s.phase).toBe("readback");
+    expect(s.readback).toBe("Toh final: Kolam 5 kilo (60 rupaye kilo), Tata namak 1 packet. Sahi hai?");
+    expect(kolam(s).history.some((h) => h.note.includes("mol-bhav pakka") && h.note.includes("read-back correction"))).toBe(true);
+    const done = await run([...lines, B("Haan sahi hai.")]);
+    expect(done.phase).toBe("agreed");
+    expect(bill(done).total).toBe(328);
+  });
+
+  it("a bargain after the buyer agreed reopens the read-back", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), S("Toh final: Kolam 5 kilo. Sahi hai?"), B("Haan sahi hai."), B("Bhaiya thoda kam karo."), S("Chalo 60 laga deta hoon."), B("Theek hai.")]);
+    expect(kolam(s).agreedRate).toBe(60);
+    expect(s.phase).toBe("readback");
+  });
+
+  it("Marathi: 'thoda kami kara' ... 'lavto' ... 'barobar'", async () => {
+    const s = await run([B("Kolam 5 kilo dya."), B("Thoda kami kara, 58 rupayala dya."), S("59 lavto."), B("Barobar.")]);
+    expect(kolam(s).agreedRate).toBe(59);
+    expect(bill(s).total).toBe(295);
+  });
+
+  it("wholesale bargains compare against the wholesale rate", async () => {
+    const s = await run([B("Kolam 2 bori de do."), B("Thoda kam karo, 54 mein do."), S("Chalo 54 laga deta hoon."), B("Theek hai.")], "wholesaler");
+    const b = bill(s);
+    expect(b.lines[0]).toMatchObject({ rate: 54, listRate: 56, saving: 100 });
+  });
+
+  it("quoting the list price is not an offer; an offer at or above list is ignored", async () => {
+    const s = await run([B("Kolam 5 kilo de do."), B("Thoda kam karo."), S("62 rupaye kilo hi hai, fixed rate."), B("Theek hai.")]);
+    expect(kolam(s).agreedRate).toBeUndefined();
   });
 });

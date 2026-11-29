@@ -31,6 +31,14 @@ export function insightsFromCall(state: ConversationState, catalogue: Catalogue,
       }
       continue;
     }
+    if (c.state === "confirmed" && !c.unavailable && c.agreedRate !== undefined) {
+      // Mol-bhav: margin the shop gave away on this call, a lost-margin signal.
+      const list = rateFor(sku, state.buyerType);
+      const base = c.qty ? toBaseQty(sku, c.qty) : null;
+      if (c.agreedRate < list && base) {
+        events.push({ kind: "bargain", at, buyerType: state.buyerType, skuId: sku.id, label: sku.name, brand: sku.brand, reason: `₹${list} → ₹${c.agreedRate}/${sku.baseUnit}`, qty: c.qty, value: Math.round(base * (list - c.agreedRate) * 100) / 100 });
+      }
+    }
     if (c.state === "rejected" && (c.reason === "price" || c.reason === "swapped" || c.reason === "changed-mind")) {
       const chosen = confirmedIn(sku.category);
       if (chosen && chosen.skuId !== sku.id) {
@@ -54,6 +62,9 @@ export interface DailyInsights {
   notStocked: Array<{ label: string; asks: number }>;
   swaps: Array<{ from: string; to: string; reason: string; count: number }>;
   brandAsks: Array<{ brand: string; asks: number; bought: number }>;
+  /** Rupees given away by mol-bhav today. */
+  bargainValue: number;
+  bargains: Array<{ label: string; count: number; given: number }>;
   events: number;
 }
 
@@ -63,6 +74,7 @@ export function summarize(events: InsightEvent[], catalogue: Catalogue, date: st
   const notStocked = new Map<string, { label: string; asks: number }>();
   const swaps = new Map<string, { from: string; to: string; reason: string; count: number }>();
   const brands = new Map<string, { brand: string; asks: number; bought: number }>();
+  const bargains = new Map<string, { label: string; count: number; given: number }>();
   for (const e of day) {
     if (e.kind === "lost_sale") {
       const row = lost.get(e.label) ?? { label: e.label, brand: e.brand, asks: 0, value: 0 };
@@ -79,6 +91,11 @@ export function summarize(events: InsightEvent[], catalogue: Catalogue, date: st
       const row = swaps.get(key) ?? { from: e.label, to, reason: e.reason ?? "", count: 0 };
       row.count++;
       swaps.set(key, row);
+    } else if (e.kind === "bargain") {
+      const row = bargains.get(e.label) ?? { label: e.label, count: 0, given: 0 };
+      row.count++;
+      row.given = Math.round((row.given + (e.value ?? 0)) * 100) / 100;
+      bargains.set(e.label, row);
     } else if (e.kind === "brand_ask" && e.brand) {
       const row = brands.get(e.brand) ?? { brand: e.brand, asks: 0, bought: 0 };
       row.asks++;
@@ -87,6 +104,7 @@ export function summarize(events: InsightEvent[], catalogue: Catalogue, date: st
     }
   }
   const lostSales = [...lost.values()].sort((a, b) => b.value - a.value);
+  const bargainRows = [...bargains.values()].sort((a, b) => b.given - a.given);
   return {
     date,
     lostSalesValue: lostSales.reduce((s, r) => s + r.value, 0),
@@ -94,6 +112,8 @@ export function summarize(events: InsightEvent[], catalogue: Catalogue, date: st
     notStocked: [...notStocked.values()].sort((a, b) => b.asks - a.asks),
     swaps: [...swaps.values()].sort((a, b) => b.count - a.count),
     brandAsks: [...brands.values()].sort((a, b) => b.asks - a.asks),
+    bargainValue: Math.round(bargainRows.reduce((s, r) => s + r.given, 0) * 100) / 100,
+    bargains: bargainRows,
     events: day.length,
   };
 }

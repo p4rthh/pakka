@@ -93,11 +93,37 @@ export type Action =
   | { type: "suggest"; skuIds: string[] }
   | { type: "unknown_product"; label: string; qty?: Qty; asked: boolean }
   | { type: "readback" }
-  | { type: "agree" };
+  | { type: "agree" }
+  /**
+   * Mol-bhav (bargaining). Prices are rupees per base unit. `ref` names the item; when it is
+   * omitted the reducer uses the item under negotiation (or the item last talked about).
+   * Buyer asks for a lower price ("thoda kam karo", "58 mein do", "doosri dukaan mein 55 hai").
+   */
+  | { type: "price_ask"; ref?: ItemRef; price?: number }
+  /** Seller agrees to a specific lower rate ("chalo 58 laga deta hoon"). Price omitted = the buyer's asked price. */
+  | { type: "price_offer"; ref?: ItemRef; price?: number }
+  /** Seller refuses to go lower ("nahi, fixed rate hai"). */
+  | { type: "price_refuse"; ref?: ItemRef }
+  /** Buyer accepts the seller's live offer ("theek hai, 58 pakka"). Only this changes the billed rate. */
+  | { type: "price_accept"; ref?: ItemRef; price?: number };
 
 export type CandidateState = "asked" | "rejected" | "confirmed";
 
 export type NeedsFlag = "qty" | "sku";
+
+/** One item's mol-bhav (price negotiation). Rates are rupees per base unit. */
+export interface Bargain {
+  /** asked: buyer wants lower · offered: seller named a rate, waiting for the buyer · agreed · refused. */
+  status: "asked" | "offered" | "agreed" | "refused";
+  /** Rate the buyer asked for, when they named one. */
+  asked?: number;
+  /** Rate the seller offered (kept after agreement). */
+  offered?: number;
+  /** Transcript line of the seller's offer: it is live only until the buyer's next line. */
+  offeredAt?: number;
+  /** Transcript line of the latest step. */
+  at: number;
+}
 
 export interface CandidateEvent {
   utterance: number;
@@ -127,6 +153,12 @@ export interface Candidate {
   needsReview?: boolean;
   needs: NeedsFlag[];
   history: CandidateEvent[];
+  /** Latest mol-bhav on this item, if any. */
+  bargain?: Bargain;
+  /** Rate (per base unit) the buyer accepted after the seller agreed. Set only by an accepted offer. */
+  agreedRate?: number;
+  /** List rate at the time of agreement, kept for the bill and the read-back. */
+  listRate?: number;
 }
 
 export interface StockCardItem {
@@ -184,8 +216,13 @@ export interface BillLine {
   qty: Qty;
   baseQty: number;
   baseUnit: BaseUnit;
+  /** Rate billed per base unit: the agreed mol-bhav rate when there is one. */
   rate: number;
   amount: number;
+  /** Original list rate, present only when the line was bargained down. */
+  listRate?: number;
+  /** Rupees given away on this line by mol-bhav. */
+  saving?: number;
   /** Stock is short of what was ordered. */
   shortBy?: number;
 }
@@ -201,6 +238,8 @@ export interface Bill {
   subtotal: number;
   roundOff: number;
   total: number;
+  /** Total given away by mol-bhav across lines (0 when nothing was bargained). */
+  saving: number;
   /** Things the buyer wanted that are not on the bill. */
   notAvailable: string[];
 }
@@ -219,7 +258,7 @@ export interface PackingSlip {
   lines: PackingSlipLine[];
 }
 
-export type InsightKind = "lost_sale" | "swap" | "brand_ask" | "not_stocked";
+export type InsightKind = "lost_sale" | "swap" | "brand_ask" | "not_stocked" | "bargain";
 
 export interface InsightEvent {
   kind: InsightKind;
@@ -233,7 +272,7 @@ export interface InsightEvent {
   chosenSkuId?: string;
   reason?: string;
   qty?: Qty;
-  /** Estimated rupee value lost. */
+  /** Estimated rupee value lost (for bargains: margin given away). */
   value?: number;
   seeded?: boolean;
 }

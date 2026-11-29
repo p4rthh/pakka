@@ -69,6 +69,7 @@ function seedInsights(): InsightEvent[] {
     e({ kind: "lost_sale", buyerType: "wholesaler", skuId: "dal-masoor", label: "Masoor Dal", brand: "Loose", reason: "out of stock", qty: { value: 25, unit: "kg" }, value: 2500 }),
     e({ kind: "lost_sale", buyerType: "household", skuId: "soap-dettol", label: "Dettol Soap", brand: "Dettol", reason: "out of stock", qty: { value: 4, unit: "piece" }, value: 208 }),
     e({ kind: "swap", buyerType: "household", skuId: "oil-freedom-sunflower", label: "Freedom Sunflower Oil", brand: "Freedom", chosenSkuId: "oil-fortune-sunflower", reason: "out of stock" }),
+    e({ kind: "bargain", buyerType: "wholesaler", skuId: "rice-kolam", label: "Wada Kolam Rice", brand: "Wada", reason: "₹56 → ₹54/kg", qty: { value: 1, unit: "bori" }, value: 50 }),
     e({ kind: "not_stocked", buyerType: "household", label: "maggi", qty: { value: 4, unit: "packet" } }),
     e({ kind: "not_stocked", buyerType: "household", label: "maggi" }),
     e({ kind: "brand_ask", buyerType: "household", skuId: "rice-india-gate", label: "India Gate Classic Basmati", brand: "India Gate", reason: "asked" }),

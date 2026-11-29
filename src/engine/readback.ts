@@ -1,5 +1,6 @@
 import type { Catalogue, ConversationState, Qty } from "./types";
 import { UNIT_SPOKEN } from "./lexicon";
+import { listRateOf } from "./bargain";
 import { skuById } from "./stock";
 
 export function spokenQty(q: Qty | undefined): string {
@@ -20,6 +21,12 @@ export function buildReadback(state: ConversationState, catalogue: Catalogue): s
     if (!c.skuId && c.options?.length) {
       const names = c.options.map((id) => skuById(catalogue, id)?.spoken ?? id).join(" ya ");
       return `${c.label} ${qty} (kaunsa: ${names}?)`;
+    }
+    // Mol-bhav: say the agreed rate back so the buyer confirms the price too.
+    const list = listRateOf(state, catalogue, c);
+    const sku = c.skuId ? skuById(catalogue, c.skuId) : undefined;
+    if (c.agreedRate !== undefined && list !== undefined && c.agreedRate < list && sku) {
+      return `${c.label} ${qty} (${c.agreedRate} rupaye ${UNIT_SPOKEN[sku.baseUnit]})`;
     }
     return `${c.label} ${qty}`;
   });

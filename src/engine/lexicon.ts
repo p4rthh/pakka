@@ -48,6 +48,12 @@ export const DEVANAGARI: Record<string, string> = {
   "द्या": "dya", "पाठवा": "pathva", "पाहिजे": "pahije", "हवं": "hava", "हवे": "hava", "तांदूळ": "tandul",
   "साखर": "sakhar", "मीठ": "mith", "गूळ": "gul", "किती": "kiti", "आहे": "ahe", "बरोबर": "barobar", "ऐवजी": "aivaji",
   "पोहे": "pohe",
+  // mol-bhav (bargaining)
+  "कम": "kam", "थोड़ा": "thoda", "थोडा": "thoda", "दूसरी": "doosri", "दूसरे": "doosre", "दुकान": "dukaan",
+  "लगा": "laga", "लगाओ": "lagao", "देता": "deta", "देती": "deti", "दूंगा": "dunga", "दूँगा": "dunga", "हूं": "hoon", "हूँ": "hoon",
+  "चलो": "chalo", "आपके": "aapke", "लिए": "liye", "फिक्स": "fix", "होगा": "hoga", "कीजिए": "kijiye", "कीजिये": "kijiye",
+  "कमी": "kami", "करा": "kara", "दुसरीकडे": "dusrikade", "लावतो": "lavto", "देतो": "deto", "तुमच्यासाठी": "tumchyasathi",
+  "जमणार": "jamnar", "परवडत": "parvadat", "मध्ये": "madhe", "रुपयाला": "rupayala",
 };
 
 export type CueKind =
@@ -59,7 +65,13 @@ export type CueKind =
   | "swap"
   | "readback"
   | "done"
-  | "boundary";
+  | "boundary"
+  /** Buyer pushes for a lower price (mol-bhav). */
+  | "bargain"
+  /** Seller agrees to a rate ("laga deta hoon", "aapke liye"). Seller lines only. */
+  | "offer"
+  /** Seller refuses to go lower ("fixed rate hai"). Read as plain "neg" in buyer lines. */
+  | "fixed";
 
 /**
  * Multi-word cue phrases. Matched longest-first, so "nahi chahiye" (neg)
@@ -74,6 +86,9 @@ const CUE_LIST: Array<[CueKind, string[]]> = [
   ["readback", ["toh final", "to final", "order final", "final", "total", "read back", "repeat karta", "repeat karti", "confirm karta", "confirm karti", "sab milake", "ekun"]],
   ["accept", ["theek hai", "thik hai", "theek", "chalega", "chalegi", "chalel", "ok", "okay", "haan ji", "ji haan", "haan", "han", "haa", "yes", "wahi", "vahi", "sahi hai", "barobar", "pakka", "done", "correct"]],
   ["commit", ["pack kar do", "pack karo", "pathvun dya", "de dijiye", "de dena", "de do", "dedo", "dena", "dijiye", "dijie", "bhej do", "bhej dena", "bhejna", "bhejo", "bhejiye", "bhej", "le lunga", "le lungi", "lunga", "lungi", "le lo", "lelo", "likh lo", "likho", "likh do", "likh lijiye", "rakh do", "rakhna", "rakho", "add karo", "add kar do", "add", "kar do", "kardo", "karo", "chahiye", "chahie", "chaiye", "dya", "dyaa", "pathva", "pathav", "pahije", "hava", "ghya", "give", "send", "want", "need", "take", "de", "do"]],
+  ["bargain", ["thoda kam karo", "thoda kam kar do", "thoda kam kijiye", "thoda kam lagao", "thoda kam", "kuch kam karo", "kuch kam", "kam karo", "kam kar do", "kam kijiye", "kam kariye", "kam lagao", "kam laga do", "kam lagaiye", "rate kam", "bhav kam", "discount", "doosri dukaan", "dusri dukaan", "doosri dukan", "dusri dukan", "doosre dukaan", "dusre dukaan", "doosri shop", "dusri shop", "other shop", "next shop", "baaju wale", "bagal wale", "bagal mein", "sasta milta", "sasti milti", "saste mein milta", "kami kara", "thoda kami", "kami dya", "kami kar", "dusrikade", "dusarikade", "dusrya dukanat"]],
+  ["offer", ["laga deta hoon", "laga deti hoon", "laga deta", "laga deti", "laga dunga", "laga doonga", "laga denge", "laga dete", "kar deta hoon", "kar deta", "kar dunga", "kar denge", "de deta hoon", "de deta", "de dunga", "de doonga", "de denge", "chalo", "chaliye", "aapke liye", "apke liye", "aap ke liye", "special rate", "tumchyasathi", "tumchya sathi", "lavun deto", "lavto", "deto"]],
+  ["fixed", ["fixed rate", "fix rate", "fixed price", "fix price", "rate fixed", "rate fix", "fixed hai", "fix hai", "kam nahi hoga", "kam nahi", "nahi hoga", "nahi ho payega", "nahi ho sakta", "nahi parvadat", "parvadat nahi", "nahi jamnar", "jamnar nahi", "nahi jamel", "itna hi lagega", "yahi rate", "no discount", "mrp hai"]],
   ["boundary", ["aur", "and", "phir", "plus", "also", "actually", "matlab", "wait", "ruko", "sorry", "arre", "accha", "achha"]],
 ];
 
@@ -110,7 +125,7 @@ export const NUMBER_WORDS: Record<string, number> = {
 export const WEAK_NUMBER_WORDS = new Set(["do", "ek", "don", "one", "saat", "das", "sau", "char", "bara", "half"]);
 
 /** Words that mark a preceding/following number as a price, not a quantity. */
-export const PRICE_AFTER = new Set(["rupaye", "rupay", "rupees", "rupee", "rupya", "rupaiye", "rs", "rupiya", "wala", "wali", "wale"]);
+export const PRICE_AFTER = new Set(["mein", "madhe", "rupayala", "rupaye", "rupay", "rupees", "rupee", "rupya", "rupaiye", "rs", "rupiya", "wala", "wali", "wale"]);
 export const PRICE_BEFORE = new Set(["rs", "inr", "₹"]);
 
 /** Joiners allowed inside one product mention: "tata ka namak", "kolam wala chawal". */
