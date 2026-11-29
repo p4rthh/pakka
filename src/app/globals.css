@@ -706,6 +706,8 @@ html:not(.intro-seen) {
   border: 2px dashed var(--kaccha-line);
   background: var(--bg-2);
   animation: item-in 420ms var(--ease-reveal) backwards;
+  /* Room for the sticky Confirm dock (height set from ShopScreen) plus the stamp above the card. */
+  scroll-margin: 18px 0 calc(var(--dock-h, 0px) + 12px);
   transition:
     border-color 260ms ease,
     background-color 260ms ease,
