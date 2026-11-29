@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (deliveryCharge !== undefined && !validCharge(deliveryCharge)) {
     return error(400, `deliveryCharge must be a number of rupees from 0 to ${MAX_DELIVERY}`);
   }
-  const session = createSession({
+  const session = await createSession({
     buyerType: body.buyerType as "household" | "wholesaler" | undefined,
     buyerName: str(body.buyerName),
     buyerPhone: str(body.buyerPhone),

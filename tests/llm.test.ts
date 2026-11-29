@@ -3,6 +3,7 @@ import { catalogue } from "../src/data/catalogue";
 import {
   SYSTEM_PROMPT,
   buildUserPrompt,
+  systemPromptFor,
 } from "../src/engine/llm";
 import {
   anthropicClient,
@@ -32,8 +33,11 @@ describe("resolveLlmConfig", () => {
     expect(cfg.provider).toBeNull();
     expect(cfg.message).toMatch(/key not set/);
   });
-  it("prefers Anthropic, falls back to Gemini, honours model overrides", () => {
-    expect(resolveLlmConfig({ ANTHROPIC_API_KEY: "a", GEMINI_API_KEY: "g" }).provider).toBe("anthropic");
+  it("tries free Gemini before paid Anthropic, honours model overrides", () => {
+    expect(resolveLlmConfig({ ANTHROPIC_API_KEY: "a", GEMINI_API_KEY: "g" })).toMatchObject({
+      provider: "gemini",
+      chain: [{ provider: "gemini" }, { provider: "anthropic", model: "claude-haiku-5-5" }],
+    });
     expect(resolveLlmConfig({ GEMINI_API_KEY: "g", GEMINI_MODEL: "gemini-x" })).toMatchObject({ provider: "gemini", model: "gemini-x" });
   });
   it("a forced provider without its key says which key is missing", () => {
@@ -153,9 +157,12 @@ describe("mol-bhav through the LLM extractor", () => {
     expect(SYSTEM_PROMPT).toMatch(/price_ask[\s\S]*price_offer[\s\S]*price_refuse[\s\S]*price_accept/);
     const state = createConversation("household");
     state.candidates.push({ id: "c1", skuId: "rice-kolam", label: "Kolam", state: "confirmed", qty: { value: 5, unit: "kg" }, needs: [], history: [], bargain: { status: "offered", offered: 58, offeredAt: 1, at: 1 } });
-    const prompt = buildUserPrompt(state, catalogue, "buyer", "theek hai");
+    const prompt = buildUserPrompt(state, "buyer", "theek hai");
     expect(prompt).toContain("seller offered 58, waiting for buyer");
-    expect(prompt).toMatch(/rice-kolam \|.*₹62 retail \/ ₹56 wholesale per kg/);
+    // The catalogue is in the fixed system prefix (cacheable), not repeated in every line's prompt.
+    expect(prompt).not.toContain("CATALOGUE");
+    expect(systemPromptFor(catalogue)).toMatch(/rice-kolam \|.*₹62 retail \/ ₹56 wholesale per kg/);
+    expect(systemPromptFor(catalogue).startsWith(SYSTEM_PROMPT)).toBe(true);
   });
 
   async function say(model: Array<[Speaker, string, string]>): Promise<ConversationState> {

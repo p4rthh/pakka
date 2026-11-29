@@ -1,9 +1,10 @@
-import { error, json, MAX_TEXT, readJson } from "@/server/http";
+import { error, json, MAX_TEXT, readJson, visitorId } from "@/server/http";
 import { addUtterance, getSession, sessionView } from "@/server/store";
 
 /** Add one line of the call. Body: {speaker: "buyer"|"seller", text, confidence?: 0..1}. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const session = getSession((await ctx.params).id);
+  const id = (await ctx.params).id;
+  const session = await getSession(id);
   if (!session) return error(404, "no such session");
   if (session.result) return error(409, "order already confirmed");
   const body = await readJson(req);
@@ -16,6 +17,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (typeof body.confidence !== "number" || body.confidence < 0 || body.confidence > 1) return error(400, "confidence must be 0..1");
     confidence = body.confidence;
   }
-  const line = await addUtterance(session, { speaker: body.speaker, text: body.text, confidence });
-  return json({ line, session: sessionView(session) });
+  const r = await addUtterance(id, { speaker: body.speaker, text: body.text, confidence }, visitorId(req));
+  if (!r.ok) return error(r.status, r.error);
+  return json({ line: r.line, session: sessionView(r.session) });
 }

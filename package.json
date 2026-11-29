@@ -10,7 +10,8 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "bench:llm": "vitest run --config bench/vitest.config.mts"
   },
   "dependencies": {
     "next": "^16.4.6",

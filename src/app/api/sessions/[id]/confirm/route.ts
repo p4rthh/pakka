@@ -1,5 +1,5 @@
 import { error, json, readJson } from "@/server/http";
-import { confirmSession, getSession, sessionView } from "@/server/store";
+import { confirmSession, sessionView } from "@/server/store";
 
 /**
  * Shopkeeper tapped Confirm. Nothing is billed before this. Returns the bill,
@@ -7,10 +7,10 @@ import { confirmSession, getSession, sessionView } from "@/server/store";
  * (ambiguous product, missing quantity). Body {force: true} bills what is clear.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const session = getSession((await ctx.params).id);
-  if (!session) return error(404, "no such session");
+  const id = (await ctx.params).id;
   const body = (await readJson(req)) ?? {};
-  const { issues, result } = await confirmSession(session, body.force === true);
-  if (!result) return error(409, "order has open issues", { issues });
-  return json({ ...result, session: sessionView(session) });
+  const r = await confirmSession(id, body.force === true);
+  if (!r) return error(404, "no such session");
+  if (!r.result) return error(409, "order has open issues", { issues: r.issues });
+  return json({ ...r.result, session: sessionView(r.session) });
 }
