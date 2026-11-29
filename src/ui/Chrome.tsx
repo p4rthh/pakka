@@ -1,12 +1,13 @@
 "use client";
 
-// Shared frame for both views: brand, view switch and the error toast.
+// Shared frame for both views: brand, view switch, tour replay and the error toast.
 
 import Link from "next/link";
 import { useEffect } from "react";
 import type { Desk } from "./useDesk";
 import { Wordmark } from "./components/Logo";
 import { Px } from "./pixel/Sprite";
+import { TourButton } from "./tour/Tour";
 
 export function ViewSwitch({ current }: { current: "shop" | "behind" }) {
   return (
@@ -21,11 +22,14 @@ export function ViewSwitch({ current }: { current: "shop" | "behind" }) {
   );
 }
 
-export function TopBar({ desk, current }: { desk: Desk; current: "shop" | "behind" }) {
+export function TopBar({ desk, current, onTour }: { desk: Desk; current: "shop" | "behind"; onTour: () => void }) {
   return (
     <header className="top">
       <Wordmark sealed={!!desk.session?.result} />
-      <ViewSwitch current={current} />
+      <div className="top-end">
+        <ViewSwitch current={current} />
+        <TourButton onClick={onTour} />
+      </div>
     </header>
   );
 }

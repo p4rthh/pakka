@@ -1,8 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-// The intro plays once per session; mark it seen so it does not cover the page.
+// The intro plays once per session and the guided tour once per browser; mark
+// both seen so they do not cover the page. tour.spec.ts walks the tour itself.
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem("pakka-intro", "seen"));
+  await page.addInitScript(() => {
+    sessionStorage.setItem("pakka-intro", "seen");
+    localStorage.setItem("pakka-tour-shop", "seen");
+    localStorage.setItem("pakka-tour-behind", "seen");
+  });
 });
 
 test("demo script (b): household browses rice, rejects on price, bargains on oil, corrects at read-back, gets a pakka bill", async ({ page }) => {

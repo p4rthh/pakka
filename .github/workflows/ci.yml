@@ -31,6 +31,15 @@ jobs:
       - name: Run Playwright e2e tests
         run: npm run test:e2e
 
+      # Screenshots of the guided tour (desktop and phone) for a layout check by eye.
+      - name: Upload tour screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tour-screenshots
+          path: test-results/tour-shots/
+          if-no-files-found: ignore
+
       - name: Start Docker Compose without .env and verify
         run: |
           # Verify no .env or .env.local file is present
