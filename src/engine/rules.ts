@@ -2,6 +2,7 @@ import type { Action, Candidate, Catalogue, ConversationState, ItemRef, Qty, Rej
 import { parseUtterance, type Clause, type Element } from "./parse";
 import { STOPWORDS, type CueKind } from "./lexicon";
 import { liveOffer, openDeal } from "./bargain";
+import { deliveryDue, deliveryTalkFrom } from "./delivery";
 import { rateFor, skuById } from "./stock";
 
 // Deterministic rule-based extractor. Works with no API key and handles the
@@ -225,11 +226,98 @@ function buyerBargain(clauses: Clause[], state: ConversationState, catalogue: Ca
   return { clauses: cleaned, before: [], after: [{ type: "price_ask", ref, price }] };
 }
 
+// ---- Delivery charge ----
+
+const hasMention = (c: Clause) => c.els.some((e) => e.k === "mention");
+const anyCue = (c: Clause, kinds: CueKind[]) => kinds.some((k) => cueIn(c, k));
+
+/**
+ * Separate a line's delivery talk from its order talk, so "delivery free kar do" is never read as
+ * confirming an item and "chalo 20 rupaye delivery" never as a mol-bhav offer. A clause saying
+ * "delivery" is delivery talk. In such a line, or right after the other party's delivery talk,
+ * a clause naming no product that haggles, says "free" or answers yes / no is delivery talk too.
+ */
+function splitDelivery(clauses: Clause[], state: ConversationState, speaker: "buyer" | "seller"): { delivery: Clause[]; rest: Clause[] } {
+  const named = clauses.some((c) => cueIn(c, "delivery"));
+  const live = deliveryTalkFrom(state, speaker === "buyer" ? "seller" : "buyer");
+  if (!named && !live) return { delivery: [], rest: clauses };
+  const haggle: CueKind[] = ["free", "bargain", "priceneg", "neg", "fixed", "offer"];
+  const reply: CueKind[] = live ? [...haggle, "accept", "commit"] : haggle;
+  const delivery: Clause[] = [];
+  const rest: Clause[] = [];
+  for (const c of clauses) {
+    if (cueIn(c, "delivery")) {
+      if (!hasMention(c)) {
+        delivery.push(c);
+        continue;
+      }
+      // "Kolam 5 kilo de do delivery free" said without a pause: the delivery part starts at the cue
+      // (or at a price said just before it) and runs up to the next product.
+      const at = c.els.findIndex((e) => e.k === "cue" && e.cue === "delivery");
+      let start = at;
+      while (start > 0 && c.els[start - 1].k === "price") start--;
+      let end = c.els.findIndex((e, j) => j > at && e.k === "mention");
+      if (end < 0) end = c.els.length;
+      delivery.push({ els: c.els.slice(start, end), question: c.question });
+      rest.push({ els: [...c.els.slice(0, start), ...c.els.slice(end)], question: c.question });
+      continue;
+    }
+    const order = hasMention(c) || anyCue(c, ["done", "readback", "question"]) || c.els.some((e) => e.k === "qty" && e.qty.unit);
+    const talk = anyCue(c, reply) || c.els.some((e) => e.k === "price" || (e.k === "qty" && !e.qty.unit));
+    if (!order && talk) delivery.push(c);
+    else rest.push(c);
+  }
+  return { delivery, rest };
+}
+
+/** Seller's delivery talk: states the charge, comes down ("chalo 20 rupaye delivery", "free kar deta hoon") or refuses. */
+function sellerDelivery(clauses: Clause[], state: ConversationState): Action | null {
+  if (!clauses.length) return null;
+  const d = state.delivery;
+  const due = deliveryDue(d);
+  const disputed = d?.status === "disputed";
+  const refusing = (c: Clause) => anyCue(c, ["neg", "fixed"]);
+  const free = clauses.some((c) => cueIn(c, "free") && !refusing(c));
+  // "Free nahi hoga, 20 kar deta hoon": prices in a refusing clause are not the offer.
+  const prices = clauses.filter((c) => !refusing(c)).flatMap((c) => pricesIn(c, true));
+  const price = prices.length ? prices[prices.length - 1] : free ? 0 : undefined;
+  if (price !== undefined) {
+    const offerCue = clauses.some((c) => cueIn(c, "offer"));
+    if (due !== undefined && price < due && (offerCue || disputed || free)) return { type: "delivery_offer", price };
+    if (price === due) return disputed ? { type: "delivery_refuse" } : null; // "delivery 30 hi lagega": the figure stands
+    // Stating the charge, or explicitly raising it.
+    return { type: "delivery_set", price };
+  }
+  if (!disputed) return null;
+  const refused = clauses.some(refusing);
+  // "Chalo theek hai" with no figure agrees to the buyer's own asked figure.
+  if (!refused && d!.asked !== undefined && clauses.some((c) => anyCue(c, ["offer", "accept"]))) return { type: "delivery_offer" };
+  return refused ? { type: "delivery_refuse" } : null;
+}
+
+/** Buyer's delivery talk: disputing the charge ("delivery free kar do", "10 mein karo") or saying yes to the seller's figure. */
+function buyerDelivery(clauses: Clause[], state: ConversationState): Action[] {
+  if (!clauses.length) return [];
+  const due = deliveryDue(state.delivery);
+  const free = clauses.some((c) => cueIn(c, "free"));
+  const prices = clauses.flatMap((c) => pricesIn(c, true)).filter((n) => due === undefined || n < due);
+  if (free || prices.length || clauses.some((c) => anyCue(c, ["bargain", "priceneg", "neg"]))) {
+    return [{ type: "delivery_ask", price: free ? 0 : prices.length ? Math.min(...prices) : undefined }];
+  }
+  if (deliveryTalkFrom(state, "seller") && clauses.some((c) => anyCue(c, ["accept", "commit"]))) return [{ type: "delivery_accept" }];
+  // "Delivery charge kitna?", "home delivery kar doge?": nothing to change on the bill.
+  return [];
+}
+
 export function extractRules(utt: Utterance, state: ConversationState, catalogue: Catalogue): Action[] {
   let clauses = parseUtterance(utt.text, catalogue);
   const actions: Action[] = [];
 
   if (utt.speaker === "seller") {
+    const split = splitDelivery(clauses, state, "seller");
+    clauses = split.rest;
+    const delivery = sellerDelivery(split.delivery, state);
+    if (delivery) actions.push(delivery);
     const offered: string[] = [];
     let readback = false;
     for (const c of clauses) {
@@ -253,6 +341,9 @@ export function extractRules(utt: Utterance, state: ConversationState, catalogue
     ...c,
     els: c.els.flatMap((e): Element[] => (e.k !== "cue" ? [e] : e.cue === "offer" ? [] : e.cue === "fixed" ? [{ ...e, cue: "neg" }] : [e])),
   }));
+  const split = splitDelivery(clauses, state, "buyer");
+  clauses = split.rest;
+  actions.push(...buyerDelivery(split.delivery, state));
   const bargain = buyerBargain(clauses, state, catalogue);
   clauses = bargain.clauses;
   actions.push(...bargain.before);
