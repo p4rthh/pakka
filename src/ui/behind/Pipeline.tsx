@@ -22,6 +22,10 @@ const ACTION_LABEL: Record<Action["type"], string> = {
   unknown_product: "Not in catalogue",
   readback: "Read-back",
   agree: "Buyer agreed",
+  price_ask: "Mol-bhav · buyer asks less",
+  price_offer: "Mol-bhav · seller offers",
+  price_refuse: "Mol-bhav · seller refuses",
+  price_accept: "Mol-bhav · buyer accepts",
 };
 
 function actionDetail(a: Action, skuName: (id: string) => string): string {
@@ -35,6 +39,10 @@ function actionDetail(a: Action, skuName: (id: string) => string): string {
       return a.skuIds.map(skuName).join(", ");
     case "unknown_product":
       return a.label + qty;
+    case "price_ask":
+    case "price_offer":
+    case "price_accept":
+      return `${refText || "item under discussion"}${a.price !== undefined ? ` · ₹${a.price}` : ""}`;
     case "reject":
     case "reject_focus":
       return `${refText}${refText ? " · " : ""}${a.reason}`;
@@ -87,7 +95,7 @@ export function Pipeline({ desk }: { desk: Desk }) {
                   <span className="step-tag">Understood · {l.extractor}</span>
                   <ul>
                     {l.actions.map((a, i) => (
-                      <li key={i}>
+                      <li key={i} data-bargain={a.type.startsWith("price_")}>
                         <b>{ACTION_LABEL[a.type] ?? a.type}</b> {actionDetail(a, skuName)}
                       </li>
                     ))}

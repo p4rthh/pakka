@@ -15,6 +15,10 @@ export function Insights({ desk }: { desk: Desk }) {
           Lost to missing stock{" "}
           {ins ? <Ticker className="ins-value" value={ins.lostSalesValue} format={inr} data-testid="lost-value" /> : <span className="ins-value">…</span>}
         </span>
+        <span className="ins-lost">
+          Given away in mol-bhav{" "}
+          {ins ? <Ticker className="ins-value ins-molbhav" value={ins.bargainValue} format={inr} data-testid="bargain-value" /> : <span className="ins-value">…</span>}
+        </span>
         {ins && <span className="ins-meta">{ins.events} events, includes seeded earlier calls</span>}
       </header>
       {ins && (
@@ -45,6 +49,16 @@ export function Insights({ desk }: { desk: Desk }) {
               {ins.swaps.map((r, i) => (
                 <li key={i}>
                   {r.from} → {r.to} <small>{r.reason}{r.count > 1 ? ` ×${r.count}` : ""}</small>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3>Mol-bhav discounts</h3>
+            <ul>
+              {ins.bargains.map((r) => (
+                <li key={r.label}>
+                  {r.label} <small>{r.count}× · {inr(r.given)}</small>
                 </li>
               ))}
             </ul>

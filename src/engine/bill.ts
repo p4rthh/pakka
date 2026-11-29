@@ -43,7 +43,10 @@ export function buildBill(state: ConversationState, catalogue: Catalogue, meta: 
     if (!sku) continue;
     const baseQty = toBaseQty(sku, c.qty);
     if (baseQty === null) continue;
-    const rate = rateFor(sku, state.buyerType);
+    const list = rateFor(sku, state.buyerType);
+    // Mol-bhav: the rate the buyer accepted after the seller agreed. Never above the list rate.
+    const bargained = c.agreedRate !== undefined && c.agreedRate > 0 && c.agreedRate < list;
+    const rate = bargained ? c.agreedRate! : list;
     lines.push({
       skuId: sku.id,
       name: sku.name,
@@ -52,10 +55,13 @@ export function buildBill(state: ConversationState, catalogue: Catalogue, meta: 
       baseUnit: sku.baseUnit,
       rate,
       amount: round2(baseQty * rate),
+      listRate: bargained ? list : undefined,
+      saving: bargained ? round2(baseQty * (list - rate)) : undefined,
       shortBy: baseQty > sku.stock ? round2(baseQty - sku.stock) : undefined,
     });
   }
   const subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
+  const saving = round2(lines.reduce((s, l) => s + (l.saving ?? 0), 0));
   const total = Math.round(subtotal);
   const notAvailable = state.candidates
     .filter((c) => c.state !== "rejected" && (c.unavailable || c.unknown))
@@ -71,6 +77,7 @@ export function buildBill(state: ConversationState, catalogue: Catalogue, meta: 
     subtotal,
     roundOff: round2(total - subtotal),
     total,
+    saving,
     notAvailable,
   };
 }
@@ -96,7 +103,11 @@ export function buildPackingSlip(bill: Bill, catalogue: Catalogue): PackingSlip 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 export function whatsappText(bill: Bill): string {
-  const rows = bill.lines.map((l) => `• ${l.name} — ${spokenQty(l.qty)} — ${inr(l.amount)}`);
+  const rows = bill.lines.map(
+    (l) =>
+      `• ${l.name} — ${spokenQty(l.qty)} — ${inr(l.amount)}` +
+      (l.listRate ? ` (mol-bhav: ${inr(l.listRate)} → ${inr(l.rate)}/${l.baseUnit})` : ""),
+  );
   const parts = [
     `*${bill.shopName}*`,
     `Order ${bill.id} pakka ho gaya.`,
@@ -105,6 +116,7 @@ export function whatsappText(bill: Bill): string {
     "",
     `*Total: ${inr(bill.total)}*`,
   ];
+  if (bill.saving > 0) parts.push(`Mol-bhav mein aapki bachat: ${inr(bill.saving)}`);
   if (bill.notAvailable.length) parts.push("", `Abhi nahi hai: ${bill.notAvailable.join(", ")}`);
   parts.push("", "Dhanyavaad!");
   return parts.join("\n");

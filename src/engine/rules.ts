@@ -1,6 +1,8 @@
-import type { Action, Catalogue, ConversationState, ItemRef, Qty, RejectReason, Utterance } from "./types";
+import type { Action, Candidate, Catalogue, ConversationState, ItemRef, Qty, RejectReason, Utterance } from "./types";
 import { parseUtterance, type Clause, type Element } from "./parse";
 import { STOPWORDS, type CueKind } from "./lexicon";
+import { liveOffer, openDeal } from "./bargain";
+import { rateFor, skuById } from "./stock";
 
 // Deterministic rule-based extractor. Works with no API key and handles the
 // seeded demo scripts exactly. It reads each clause of an utterance, finds the
@@ -84,8 +86,147 @@ function sameRef(a: ItemRef, b: ItemRef) {
   return a.skuIds.join() === b.skuIds.join();
 }
 
+// ---- Mol-bhav (bargaining) ----
+
+const cueIn = (clause: Clause, kind: CueKind) => clause.els.some((e) => e.k === "cue" && e.cue === kind);
+
+/** Prices said in a clause: explicit ones ("58 rupaye", "58 mein") and, when `bare`, unit-less numbers ("150 hai"). */
+function pricesIn(clause: Clause, bare: boolean): number[] {
+  const out: number[] = [];
+  for (const e of clause.els) {
+    if (e.k === "price") out.push(e.value);
+    else if (bare && e.k === "qty" && !e.qty.unit) out.push(e.qty.value);
+  }
+  return out;
+}
+
+function candRef(c: Candidate): ItemRef {
+  return { label: c.label, skuIds: [c.skuId!], category: c.category };
+}
+
+/** First product named in the line that resolves to one SKU (directly, or via the one matching item on the order). */
+function namedItem(clauses: Clause[], state: ConversationState): ItemRef | undefined {
+  for (const c of clauses) {
+    for (const e of c.els) {
+      if (e.k !== "mention" || e.ref.categoryOnly) continue;
+      if (e.ref.skuIds.length === 1) return e.ref;
+      const onOrder = state.candidates.filter((x) => x.skuId && x.state !== "rejected" && e.ref.skuIds.includes(x.skuId));
+      if (onOrder.length === 1) return candRef(onOrder[0]);
+    }
+  }
+  return undefined;
+}
+
+/** An open mol-bhav from the last few lines. */
+function recentDeal(state: ConversationState): Candidate | undefined {
+  const d = openDeal(state);
+  return d && d.skuId && d.bargain!.at >= state.transcript.length - 4 ? d : undefined;
+}
+
+function listRate(ref: ItemRef, state: ConversationState, catalogue: Catalogue): number | undefined {
+  const sku = skuById(catalogue, ref.skuIds[0]);
+  return sku ? rateFor(sku, state.buyerType) : undefined;
+}
+
+/**
+ * Seller side: a specific lower rate ("aapke liye 155 laga deta hoon", "theek hai 60" after the buyer
+ * asked) is an offer; "nahi, fixed rate hai" is a refusal. Prices in refusing clauses are never offers,
+ * and quoting the list rate ("Kolam 62 rupaye kilo") is not an offer either.
+ */
+function sellerBargain(clauses: Clause[], state: ConversationState, catalogue: Catalogue): Action | null {
+  const deal = recentDeal(state);
+  const ref = namedItem(clauses, state) ?? (deal ? candRef(deal) : undefined);
+  if (!ref) return null;
+  const onDeal = !!deal && deal.skuId === ref.skuIds[0];
+  const offerCue = clauses.some((c) => cueIn(c, "offer"));
+  if (!offerCue && !onDeal) return null;
+  const list = listRate(ref, state, catalogue);
+  if (list === undefined) return null;
+  const refusing = (c: Clause) => cueIn(c, "neg") || cueIn(c, "fixed");
+  const prices = clauses.filter((c) => !refusing(c)).flatMap((c) => pricesIn(c, true)).filter((n) => n < list);
+  if (prices.length) return { type: "price_offer", ref, price: prices[prices.length - 1] };
+  if (!onDeal) return null;
+  const refused = clauses.some(refusing);
+  // "Chalo theek hai" with no number agrees to the buyer's own asked price.
+  if (!refused && deal!.bargain!.asked !== undefined && (offerCue || clauses.some((c) => cueIn(c, "accept")))) {
+    return { type: "price_offer", ref, price: deal!.bargain!.asked };
+  }
+  return refused ? { type: "price_refuse", ref } : null;
+}
+
+interface BuyerBargain {
+  /** Clauses left for ordinary order-taking, with the haggling parts taken out. */
+  clauses: Clause[];
+  before: Action[];
+  after: Action[];
+}
+
+/**
+ * Buyer side. Accepting the seller's live offer ("theek hai, 155 pakka") becomes price_accept and is
+ * not read as "agree" or as a quantity. Pushing for less ("thoda kam karo", "58 mein do",
+ * "doosri dukaan mein 150 hai") becomes price_ask; on its own it changes nothing on the bill.
+ */
+function buyerBargain(clauses: Clause[], state: ConversationState, catalogue: Catalogue): BuyerBargain {
+  const live = liveOffer(state, state.transcript.length);
+  if (live?.skuId) {
+    const offered = live.bargain!.offered!;
+    const accepting = clauses.filter((c) => {
+      const mentions = c.els.filter((e): e is Extract<Element, { k: "mention" }> => e.k === "mention");
+      if (mentions.some((m) => !m.ref.skuIds.includes(live.skuId!))) return false;
+      if (c.question || (["neg", "priceneg", "bargain", "swap", "question"] as CueKind[]).some((k) => cueIn(c, k))) return false;
+      if (pricesIn(c, true).some((n) => n !== offered)) return false;
+      return cueIn(c, "accept") || cueIn(c, "commit");
+    });
+    if (accepting.length) {
+      const ref = candRef(live);
+      const before: Action[] = [{ type: "price_accept", ref, price: offered }];
+      // "theek hai, 5 kilo de do": the quantity part still goes through ordinary order-taking.
+      const withQty = (c: Clause) => c.els.some((e) => e.k === "qty" && e.qty.unit);
+      const consumed = accepting.filter((c) => !withQty(c));
+      if (live.state !== "confirmed" && consumed.some((c) => cueIn(c, "commit"))) before.push({ type: "confirm", ref });
+      return { clauses: clauses.filter((c) => !consumed.includes(c)), before, after: [] };
+    }
+  }
+
+  const deal = recentDeal(state);
+  const focus = state.candidates.find((c) => c.id === state.focusId && c.skuId && c.state !== "rejected");
+  const ref = namedItem(clauses, state) ?? (deal ? candRef(deal) : focus ? candRef(focus) : undefined);
+  const list = ref && listRate(ref, state, catalogue);
+  if (!ref || list === undefined) return { clauses, before: [], after: [] };
+  const haggling = (c: Clause) => cueIn(c, "bargain") || c.els.some((e) => e.k === "price" && e.value < list);
+  // A bare number repeating the price under negotiation ("haan 58 pakka") is that price, never 58 units.
+  const dealNums = new Set([deal?.bargain?.asked, deal?.bargain?.offered].filter((n): n is number => n !== undefined));
+  const echo = (e: Element) => e.k === "qty" && !e.qty.unit && dealNums.has(e.qty.value);
+  if (!clauses.some(haggling)) {
+    if (!clauses.some((c) => c.els.some(echo))) return { clauses, before: [], after: [] };
+    return { clauses: clauses.map((c) => ({ ...c, els: c.els.filter((e) => !echo(e)) })), before: [], after: [] };
+  }
+
+  const asked = clauses.flatMap((c) => pricesIn(c, haggling(c))).filter((n) => n < list);
+  const price = asked.length ? Math.min(...asked) : undefined;
+  // Strip the haggling out so ordinary rules do not read "150" as a quantity, "mehenga" as a
+  // rejection, or "nahi" (to the price) as dropping the item.
+  const cleaned = clauses.map((c) => {
+    // In a haggling line, any clause quoting a price ("Fortune tel 165 rupaye?") is part of the haggle.
+    const h = haggling(c) || c.els.some((e) => e.k === "price");
+    const hasMention = c.els.some((e) => e.k === "mention");
+    // "Fortune tel 165 rupaye?" only names what is being haggled over: not a fresh ask.
+    const ordering = cueIn(c, "commit") || c.els.some((e) => e.k === "qty" && e.qty.unit);
+    const els = c.els.filter((e) => {
+      if (h && !ordering && e.k === "mention" && e.ref.skuIds.includes(ref.skuIds[0])) return false;
+      if (e.k === "price") return false;
+      if (h && e.k === "qty" && !e.qty.unit) return false;
+      if (e.k === "cue" && (e.cue === "bargain" || e.cue === "priceneg")) return false;
+      if (e.k === "cue" && e.cue === "neg" && !hasMention) return false;
+      return true;
+    });
+    return { els, question: c.question && els.some((e) => e.k === "mention") };
+  });
+  return { clauses: cleaned, before: [], after: [{ type: "price_ask", ref, price }] };
+}
+
 export function extractRules(utt: Utterance, state: ConversationState, catalogue: Catalogue): Action[] {
-  const clauses = parseUtterance(utt.text, catalogue);
+  let clauses = parseUtterance(utt.text, catalogue);
   const actions: Action[] = [];
 
   if (utt.speaker === "seller") {
@@ -97,10 +238,24 @@ export function extractRules(utt: Utterance, state: ConversationState, catalogue
         if (e.k === "cue" && e.cue === "readback") readback = true;
       }
     }
-    if (readback) actions.push({ type: "readback" });
+    if (readback) {
+      actions.push({ type: "readback" });
+      return actions;
+    }
+    const price = sellerBargain(clauses, state, catalogue);
+    if (price) actions.push(price);
     else if (offered.length) actions.push({ type: "suggest", skuIds: offered });
     return actions;
   }
+
+  // Seller-only cues mean nothing from the buyer; "nahi hoga" from the buyer is a plain "nahi".
+  clauses = clauses.map((c) => ({
+    ...c,
+    els: c.els.flatMap((e): Element[] => (e.k !== "cue" ? [e] : e.cue === "offer" ? [] : e.cue === "fixed" ? [{ ...e, cue: "neg" }] : [e])),
+  }));
+  const bargain = buyerBargain(clauses, state, catalogue);
+  clauses = bargain.clauses;
+  actions.push(...bargain.before);
 
   let lastRef: ItemRef | null = null;
   let pending: ItemRef[] = []; // mentioned with no intent yet; a later "de do" confirms them
@@ -191,5 +346,6 @@ export function extractRules(utt: Utterance, state: ConversationState, catalogue
       pending.push(ref);
     }
   }
+  actions.push(...bargain.after);
   return actions;
 }

@@ -9,6 +9,7 @@ export { parseUtterance, tokenize } from "./parse";
 export { buildReadback, spokenQty } from "./readback";
 export { buildBill, buildPackingSlip, confirmIssues, whatsappLink, whatsappText } from "./bill";
 export { insightsFromCall, summarize } from "./insights";
+export { listRateOf, liveOffer, openDeal, validRate, MIN_RATE_SHARE } from "./bargain";
 export type { DailyInsights } from "./insights";
 export { buildStockCard, nearestAlternative, rateFor, skuById, toBaseQty } from "./stock";
 export {

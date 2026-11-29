@@ -54,6 +54,12 @@ export function Payoff({ desk }: { desk: Desk }) {
                 <small>
                   {l.qty.value} {l.qty.unit}
                   {l.qty.unit !== l.baseUnit && ` = ${l.baseQty} ${l.baseUnit}`} × {inr(l.rate)}/{l.baseUnit}
+                  {l.listRate !== undefined && (
+                    <>
+                      {" "}
+                      <s className="bill-was">{inr(l.listRate)}</s> <span className="bill-molbhav">mol-bhav</span>
+                    </>
+                  )}
                   {l.shortBy ? ` · short by ${l.shortBy}` : ""}
                 </small>
               </span>
@@ -69,6 +75,11 @@ export function Payoff({ desk }: { desk: Desk }) {
             </li>
           )}
         </ul>
+        {bill.saving > 0 && (
+          <p className="bill-saving" data-testid="bill-saving">
+            Mol-bhav: buyer saved {inr(bill.saving)}
+          </p>
+        )}
         {bill.notAvailable.length > 0 && <p className="bill-na">Not on bill: {bill.notAvailable.join(", ")}</p>}
       </div>
 

@@ -34,6 +34,9 @@ function hint(c: Candidate, skuName: (id: string) => string): string | null {
   if (c.needs.includes("sku") && c.options) return `Which one? ${c.options.map(skuName).join(" / ")}`;
   if (c.needs.includes("qty")) return "needs quantity";
   if (c.needsReview) return "Heard unclearly, check";
+  if (c.bargain?.status === "offered") return `Mol-bhav: offered ₹${c.bargain.offered}, waiting for buyer`;
+  if (c.bargain?.status === "asked") return `Mol-bhav: buyer wants ${c.bargain.asked ? `₹${c.bargain.asked}` : "less"}`;
+  if (c.bargain?.status === "refused" && c.bargain.at === c.history[c.history.length - 1]?.utterance) return "Mol-bhav: rate stays";
   if (c.state === "asked") return "Asked about";
   return null;
 }
@@ -68,6 +71,14 @@ export function OrderStack({ desk }: { desk: Desk }) {
             <div className="item-main">
               <span className="item-name">{c.label}</span>
               {c.skuId && <span className="item-sku">{skuName(c.skuId)}</span>}
+              {c.agreedRate !== undefined && c.listRate !== undefined && c.state !== "rejected" && (
+                // Keyed by the rate, so a further drop replays the animation.
+                <span className="item-price" key={c.agreedRate} data-testid="bargain-price">
+                  <s className="item-price-old">₹{c.listRate}</s>
+                  <b className="item-price-new">₹{c.agreedRate}</b>
+                  <span className="molbhav">Mol-bhav</span>
+                </span>
+              )}
               {h && <span className="item-hint">{h}</span>}
             </div>
             <span className="item-qty" key={q ?? "none"}>

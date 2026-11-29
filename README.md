@@ -9,6 +9,7 @@ Everything said on the call starts **kaccha**. Only what the buyer confirms beco
 - Each product mentioned becomes a candidate tagged **asked-about**, **rejected** or **confirmed**. Only confirmed items reach the bill. For example, "Basmati... actually nahi, Kolam hi de do" drops Basmati and adds Kolam.
 - "Rice mein kya kya hai?" brings up a **stock card** listing every rice with brand, price per kilo and stock on hand. Out-of-stock items are greyed out and the nearest alternative is shown, so the shopkeeper can read it out.
 - When the seller says "Toh final: ...", a **read-back** of the confirmed list is generated. The buyer can correct it by voice ("Kolam 5 nahi, 10 kilo kar do") and the read-back updates.
+- **Mol-bhav (bargaining) is pakka only when both sides agree.** The buyer can push ("Doosri dukaan mein 150 hai, thoda kam karo", "58 mein do", "thoda kami kara"). The price on the bill changes only when the seller agrees to a specific lower rate ("Aapke liye 155 laga deta hoon") **and** the buyer accepts it on their next line ("Theek hai, 155 pakka"). A demand on its own, or a refusal ("nahi, fixed rate hai"), changes nothing. The bargained item shows the struck list price and the new one, the read-back says the agreed rate, the bill and WhatsApp show the saving, and the day's insights record how much margin was given away.
 - **Nothing is billed until the shopkeeper taps Confirm.** Confirm then produces the bill, a packing slip sorted by rack, and a `wa.me` click-to-chat link carrying the WhatsApp summary (no WhatsApp API needed).
 - Hesitation becomes data. Lines such as "asked for Daawat, chose Kolam on price" and "asked for India Gate, out of stock" feed a daily view of sales lost to missing stock, swaps, products asked for but not stocked, and brands people name.
 
@@ -54,7 +55,7 @@ The page has three input modes. All three feed the same engine.
 The demo scripts (`src/data/scripts.ts`):
 
 - **(a) Wholesaler, decided buyer.** Patil Provision orders from Shah Traders in bori and dabba ("Kolam 2 bori ... Fortune tel 2 dabba"). The call ends with a read-back and a Marathi "Haan barobar ... pathva do". The bill uses wholesale rates: ₹15,430.
-- **(b) Household browses, rejects on price, corrects at read-back.** The buyer asks "rice mein kya kya hai?", rejects Daawat at ₹105 as too costly, takes Kolam 5 kilo plus salt and oil, then changes it to 10 kilo during the read-back. Bill: ₹813.
+- **(b) Household browses, rejects on price, bargains, corrects at read-back.** The buyer asks "rice mein kya kya hai?", rejects Daawat at ₹105 as too costly, and takes Kolam 5 kilo plus salt and oil. They then bargain on the oil: "Fortune tel 165 rupaye? Doosri dukaan mein 150 hai, thoda kam karo." The seller answers "150 nahi hoga ji. Aapke liye 155 laga deta hoon," and the buyer says "Theek hai, 155 pakka." Finally they change Kolam to 10 kilo during the read-back. Bill: ₹803 (Kolam ₹620 + salt ₹28 + oil ₹155, which was ₹165 before mol-bhav, so ₹10 saved).
 - **(c) Out-of-stock brand becomes a lost sale.** The buyer asks for India Gate (out of stock), declines the Daawat substitute, and asks for Amul butter (not stocked). They buy only atta. The insights view records a ₹750 lost sale and the not-stocked request.
 
 Buyer type (household → kirana, or kirana → wholesaler) can be selected. It sets the shop name and whether retail or wholesale rates apply.
@@ -82,7 +83,8 @@ src/engine/      pure TypeScript, no framework: the reusable core
   lexicon.ts       Hinglish / Hindi / Marathi cue words, units, number words
   rules.ts         deterministic extractor: utterance -> actions
   llm.ts           LLM extractor (Anthropic / Gemini over fetch), prompt, output validation
-  reducer.ts       actions -> conversation state (candidates, focus, corrections, phase)
+  reducer.ts       actions -> conversation state (candidates, focus, corrections, phase, mol-bhav)
+  bargain.ts       mol-bhav rules shared by both extractors and the reducer
   readback.ts, bill.ts, insights.ts, stock.ts
   session.ts       processUtterance(): extractor + reducer + low-confidence handling
 src/data/        seeded catalogue (42 SKUs of a Mumbai kirana/wholesaler) and demo scripts
@@ -92,12 +94,20 @@ src/telephony/   Exotel / Twilio webhook adapters (stubbed, documented)
 src/ui/          the minimal console (replaceable as a whole) + Web Speech wrapper
 ```
 
-Extractors share one small action vocabulary: `browse`, `ask`, `confirm`, `reject`, `set_qty`, `accept_focus`, `reject_focus`, `suggest`, `unknown_product`, `readback` and `agree`. The rule-based and LLM paths are therefore interchangeable, and the reducer, bill and insights code is shared. Seller lines can only offer products or start the read-back. They never confirm anything on the buyer's behalf.
+Extractors share one small action vocabulary: `browse`, `ask`, `confirm`, `reject`, `set_qty`, `accept_focus`, `reject_focus`, `suggest`, `unknown_product`, `readback` and `agree`, plus four mol-bhav actions: `price_ask` (buyer), `price_offer` and `price_refuse` (seller), and `price_accept` (buyer). The rule-based and LLM paths are therefore interchangeable, and the reducer, bill and insights code is shared. Seller lines can only offer products, start the read-back, or offer or refuse a price. They never confirm anything or accept a price on the buyer's behalf. Buyer lines can never make a price offer.
+
+Mol-bhav guards live in the shared reducer (`src/engine/bargain.ts`), so they apply whichever extractor ran:
+
+- An offer has to be below the list rate and at least half of it. Anything lower is treated as misheard and ignored with a warning.
+- An offer can be accepted only on the buyer's next heard line, and the accepted price must match the offer.
+- The candidate keeps both its `listRate` and its `agreedRate`.
+- Bill lines carry `listRate` and `saving`.
 
 The engine handles:
 
 - browsing a category
 - price rejections ("bahut mehenga hai")
+- mol-bhav: a buyer asking for less, a seller offering a lower rate or refusing, and the buyer accepting. This works on kaccha or confirmed items, during read-back, and in Marathi ("thoda kami kara", "lavto", "barobar")
 - brand switches, including "X ki jagah Y", which carries the quantity over
 - quantity corrections, during read-back too
 - ambiguous references ("basmati" stays unresolved until the buyer names one)
@@ -117,7 +127,7 @@ The engine handles:
 | `POST /api/sessions/:id/utterances` | `{speaker: "buyer" or "seller", text, confidence?}` | Processed line plus session |
 | `POST /api/sessions/:id/readback` |  | Session with the read-back text |
 | `POST /api/sessions/:id/confirm` | `{force?}` | Bill, packing slip and WhatsApp link, or `409 {issues}` |
-| `GET /api/insights` | `?date=YYYY-MM-DD` | Daily lost sales, swaps, not-stocked asks, brand asks |
+| `GET /api/insights` | `?date=YYYY-MM-DD` | Daily lost sales, swaps, not-stocked asks, brand asks, mol-bhav discounts given |
 | `POST /api/interpret` | `{buyerType, utterances[]}` | Stateless: final state and a draft bill for a whole transcript |
 | `POST /api/telephony/:provider` | provider webhook | `501`: stub that parses the payload (see below) |
 

@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { catalogue } from "../src/data/catalogue";
 import {
+  SYSTEM_PROMPT,
+  buildUserPrompt,
+} from "../src/engine/llm";
+import {
   anthropicClient,
+  buildBill,
   createConversation,
   geminiClient,
   llmExtractor,
   parseLlmActions,
   processUtterance,
   resolveLlmConfig,
+  type ConversationState,
   type LlmClient,
+  type Speaker,
 } from "../src/engine";
 
 const fake = (reply: string | Error): LlmClient => ({
@@ -116,5 +123,74 @@ describe("HTTP clients", () => {
   it("gemini client surfaces HTTP errors", async () => {
     const fetchStub = (async () => new Response("quota", { status: 429 })) as unknown as typeof fetch;
     await expect(geminiClient("k", "gemini-3.5-flash-lite", fetchStub).complete("s", "u")).rejects.toThrow(/429/);
+  });
+});
+
+describe("mol-bhav through the LLM extractor", () => {
+  const KOLAM = `{"label":"kolam","skuIds":["rice-kolam"]}`;
+
+  it("validates price actions: string prices accepted, ref optional, bad price or bad ref dropped", () => {
+    const raw = `{"actions":[
+      {"type":"price_ask","ref":${KOLAM},"price":"58"},
+      {"type":"price_offer","price":60},
+      {"type":"price_accept"},
+      {"type":"price_refuse","ref":${KOLAM}},
+      {"type":"price_offer","price":-5},
+      {"type":"price_accept","ref":{"label":"x","skuIds":["nope"]}},
+      {"type":"price_ask","price":"cheap"}
+    ]}`;
+    const { actions, dropped } = parseLlmActions(raw, catalogue);
+    expect(dropped).toBe(3);
+    expect(actions.map((a) => [a.type, "price" in a ? a.price : undefined, "ref" in a ? a.ref?.skuIds[0] : undefined])).toEqual([
+      ["price_ask", 58, "rice-kolam"],
+      ["price_offer", 60, undefined],
+      ["price_accept", undefined, undefined],
+      ["price_refuse", undefined, "rice-kolam"],
+    ]);
+  });
+
+  it("the prompt teaches the vocabulary and the order brief shows list rates and open offers", () => {
+    expect(SYSTEM_PROMPT).toMatch(/price_ask[\s\S]*price_offer[\s\S]*price_refuse[\s\S]*price_accept/);
+    const state = createConversation("household");
+    state.candidates.push({ id: "c1", skuId: "rice-kolam", label: "Kolam", state: "confirmed", qty: { value: 5, unit: "kg" }, needs: [], history: [], bargain: { status: "offered", offered: 58, offeredAt: 1, at: 1 } });
+    const prompt = buildUserPrompt(state, catalogue, "buyer", "theek hai");
+    expect(prompt).toContain("seller offered 58, waiting for buyer");
+    expect(prompt).toMatch(/rice-kolam \|.*₹62 retail \/ ₹56 wholesale per kg/);
+  });
+
+  async function say(model: Array<[Speaker, string, string]>): Promise<ConversationState> {
+    let state = createConversation("household");
+    for (const [speaker, text, reply] of model) state = (await processUtterance(state, { speaker, text }, { catalogue, extractor: llmExtractor(fake(reply)) })).state;
+    return state;
+  }
+
+  it("offer + accept from the model changes the billed rate; the reducer still guards it", async () => {
+    const s = await say([
+      ["buyer", "Kolam 5 kilo de do", `{"actions":[{"type":"confirm","ref":${KOLAM},"qty":{"value":5,"unit":"kg"}}]}`],
+      ["buyer", "58 mein do na", `{"actions":[{"type":"price_ask","ref":${KOLAM},"price":58}]}`],
+      ["seller", "chalo 59 laga deta hoon", `{"actions":[{"type":"price_offer","price":59}]}`],
+      ["buyer", "theek hai", `{"actions":[{"type":"price_accept"}]}`],
+    ]);
+    expect(s.candidates[0]).toMatchObject({ agreedRate: 59, listRate: 62 });
+    expect(buildBill(s, catalogue, { id: "X", buyerName: "", buyerPhone: "", createdAt: "" }).total).toBe(295);
+  });
+
+  it("a model price_accept with no seller offer, or a buyer line claiming an offer, changes nothing", async () => {
+    const s = await say([
+      ["buyer", "Kolam 5 kilo de do", `{"actions":[{"type":"confirm","ref":${KOLAM},"qty":{"value":5,"unit":"kg"}}]}`],
+      ["buyer", "58 mein do, theek hai", `{"actions":[{"type":"price_offer","ref":${KOLAM},"price":58},{"type":"price_accept","price":58}]}`],
+    ]);
+    expect(s.candidates[0].agreedRate).toBeUndefined();
+    expect(s.transcript[1].actions.map((a) => a.type)).toEqual(["price_accept"]);
+  });
+
+  it("a seller line cannot accept a price on the buyer's behalf, and an implausible offer is ignored with a warning", async () => {
+    const s = await say([
+      ["buyer", "Kolam 5 kilo de do", `{"actions":[{"type":"confirm","ref":${KOLAM},"qty":{"value":5,"unit":"kg"}}]}`],
+      ["seller", "chalo 20 laga deta hoon", `{"actions":[{"type":"price_offer","ref":${KOLAM},"price":20},{"type":"price_accept","price":20}]}`],
+    ]);
+    expect(s.transcript[1].actions.map((a) => a.type)).toEqual(["price_offer"]);
+    expect(s.candidates[0].bargain).toBeUndefined();
+    expect(s.warnings.some((w) => /likely misheard/.test(w))).toBe(true);
   });
 });

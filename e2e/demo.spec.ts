@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("pakka-intro", "seen"));
 });
 
-test("demo script (b): household browses rice, rejects on price, corrects at read-back, gets a pakka bill", async ({ page }) => {
+test("demo script (b): household browses rice, rejects on price, bargains on oil, corrects at read-back, gets a pakka bill", async ({ page }) => {
   await page.goto("/behind?speed=40");
 
   // No keys configured: the app still runs and says so.
@@ -25,8 +25,11 @@ test("demo script (b): household browses rice, rejects on price, corrects at rea
   const kolam = page.getByTestId("candidate-rice-kolam");
   await expect(kolam).toHaveAttribute("data-state", "confirmed");
   await expect(kolam).toContainText("10 kg");
+  // Mol-bhav: the seller agreed to 155 and the buyer accepted, so the oil shows the struck list price.
+  await expect(page.getByTestId("candidate-oil-fortune-sunflower").getByTestId("bargain-price")).toContainText("₹165₹155");
+  await expect(page.getByTestId("transcript")).toContainText("Mol-bhav · buyer accepts");
   await expect(page.getByTestId("readback-text")).toHaveText(
-    "Toh final: Kolam 10 kilo, Tata namak 1 packet, Fortune tel 1 litre. Sahi hai?",
+    "Toh final: Kolam 10 kilo, Tata namak 1 packet, Fortune tel 1 litre (155 rupaye litre). Sahi hai?",
   );
 
   // Nothing billed until the shopkeeper confirms.
@@ -42,8 +45,10 @@ test("demo script (b): household browses rice, rejects on price, corrects at rea
   await expect(lines.nth(1)).toContainText("Tata Salt");
   await expect(lines.nth(1)).toContainText("₹28");
   await expect(lines.nth(2)).toContainText("Fortune Sunlite Sunflower Oil");
-  await expect(lines.nth(2)).toContainText("₹165");
-  await expect(page.getByTestId("bill-total")).toHaveText("₹813");
+  await expect(lines.nth(2)).toContainText("₹155");
+  await expect(lines.nth(2)).toContainText("mol-bhav");
+  await expect(page.getByTestId("bill-saving")).toHaveText("Mol-bhav: buyer saved ₹10");
+  await expect(page.getByTestId("bill-total")).toHaveText("₹803");
 
   await expect(page.getByTestId("packing-slip")).toContainText("A2");
   const wa = page.getByTestId("whatsapp-link");
@@ -83,8 +88,9 @@ test("the shop screen plays a demo call to a pakka bill on its own", async ({ pa
   await expect(page.getByTestId("candidate-rice-kolam")).toContainText("10 kg", { timeout: 60_000 });
   await expect(page.getByTestId("readback-text")).toContainText("Kolam 10 kilo");
   await expect(page.locator(".caller-state")).toHaveText("Call ended", { timeout: 60_000 });
+  await expect(page.getByTestId("bargain-price")).toContainText("Mol-bhav");
   await page.getByTestId("confirm").click();
-  await expect(page.getByTestId("bill-total")).toHaveText("₹813");
+  await expect(page.getByTestId("bill-total")).toHaveText("₹803");
 });
 
 test("the intro plays on a fresh session and can be skipped", async ({ browser }) => {
