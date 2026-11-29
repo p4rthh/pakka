@@ -316,7 +316,7 @@ Action types (use catalogue ids in skuIds; several ids when the words fit severa
 - {"type":"browse","category":"<category id>","skuIds":[...],"label":"<words>"}  buyer asks what is available ("rice mein kya kya hai")
 - {"type":"ask","ref":REF,"qty":QTY?}  buyer asks about / mentions a product without committing
 - {"type":"confirm","ref":REF,"qty":QTY?}  buyer commits to a product ("de do", "chahiye", a list with quantities)
-- {"type":"reject","ref":REF,"reason":"price"|"changed-mind"|"swapped"|"other"}  buyer drops a product ("nahi", "mehenga hai", "X ki jagah Y")
+- {"type":"reject","ref":REF,"reason":"price"|"changed-mind"|"swapped"|"declined-substitute"|"other"}  buyer drops a product ("nahi", "mehenga hai", "X ki jagah Y"). When the buyer refuses what the seller offered in place of an out-of-stock product but still wants that product ("nahi, mujhe wahi brand chahiye"), reject only the substitute with reason "declined-substitute"; the product still wanted is not rejected
 - {"type":"set_qty","ref":REF,"qty":QTY}  buyer corrects a quantity ("5 nahi, 10 kilo kar do")
 - {"type":"accept_focus","qty":QTY?} / {"type":"reject_focus","reason":...}  buyer says "chalega"/"nahi" without naming the product (refers to what the seller just offered or what was last discussed)
 - {"type":"suggest","skuIds":[...]}  seller mentions or offers products (seller lines never confirm anything)
