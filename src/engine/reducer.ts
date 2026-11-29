@@ -51,6 +51,9 @@ interface Ctx {
   catalogue: Catalogue;
   index: number;
   touched: Set<string>;
+  /** Position in this line's actions of the action being applied, and of the last one that changed the order. */
+  at: number;
+  lastTouchAt: number;
   /** Order of rejections within this line, so "most recent" survives several rejections in one line. */
   seq: number;
 }
@@ -58,7 +61,12 @@ interface Ctx {
 function note(c: Candidate, ctx: Ctx, text: string, state: ConversationState) {
   const suffix = state.phase !== "ordering" ? " (read-back correction)" : "";
   c.history.push({ utterance: ctx.index, note: text + suffix });
-  ctx.touched.add(c.id);
+  touch(ctx, c.id);
+}
+
+function touch(ctx: Ctx, id: string) {
+  ctx.touched.add(id);
+  ctx.lastTouchAt = ctx.at;
 }
 
 function computeNeeds(c: Candidate): NeedsFlag[] {
@@ -72,10 +80,12 @@ function computeNeeds(c: Candidate): NeedsFlag[] {
 function findCandidate(state: ConversationState, ref: ItemRef): Candidate | undefined {
   if (ref.skuIds.length === 1) {
     const id = ref.skuIds[0];
-    const exact = state.candidates.find((c) => c.skuId === id);
-    if (exact) return exact;
-    // Resolves an earlier ambiguous mention: "basmati" ... "Kohinoor"
-    return state.candidates.find((c) => !c.skuId && ACTIVE(c) && c.options?.includes(id));
+    const exact = state.candidates.filter((c) => c.skuId === id);
+    const live = exact.find(ACTIVE);
+    if (live) return live;
+    // Resolves an earlier ambiguous mention: "basmati" ... "Kohinoor". An open ambiguous line wins over
+    // reviving a product the buyer dropped earlier.
+    return state.candidates.find((c) => !c.skuId && ACTIVE(c) && c.options?.includes(id)) ?? exact[0];
   }
   if (ref.skuIds.length > 1) {
     const set = new Set(ref.skuIds);
@@ -361,7 +371,7 @@ function applyOne(state: ConversationState, a: Action, ctx: Ctx) {
       if (!validCharge(a.price)) return;
       if (state.delivery?.charge === a.price && state.delivery.agreed === undefined) return;
       state.delivery = { charge: a.price, status: "set", at: ctx.index };
-      ctx.touched.add("delivery");
+      touch(ctx, "delivery");
       return;
     }
     case "delivery_ask": {
@@ -370,7 +380,7 @@ function applyOne(state: ConversationState, a: Action, ctx: Ctx) {
       if (!d || !due) return; // nothing to dispute: no charge, or already free
       const asked = validCharge(a.price) && a.price < due ? a.price : undefined;
       state.delivery = { ...d, status: "disputed", asked, at: ctx.index };
-      ctx.touched.add("delivery");
+      touch(ctx, "delivery");
       return;
     }
     case "delivery_offer": {
@@ -381,7 +391,7 @@ function applyOne(state: ConversationState, a: Action, ctx: Ctx) {
       // An offer only ever brings the charge down; raising it needs an explicit delivery_set.
       if (!validCharge(price) || price >= due) return;
       state.delivery = { ...d, status: "settled", agreed: price, acceptedAt: undefined, at: ctx.index };
-      ctx.touched.add("delivery");
+      touch(ctx, "delivery");
       return;
     }
     case "delivery_refuse": {
@@ -416,11 +426,16 @@ export interface ReduceOptions {
 
 export function reduce(prev: ConversationState, actions: Action[], opts: ReduceOptions): ConversationState {
   const state: ConversationState = structuredClone(prev);
-  const ctx: Ctx = { catalogue: opts.catalogue, index: opts.index, touched: new Set(), seq: 0 };
-  const phaseBefore = state.phase;
-  for (const a of actions) applyOne(state, a, ctx);
-  // Any change after the buyer agreed reopens the read-back.
-  if (phaseBefore === "agreed" && ctx.touched.size && !actions.some((a) => a.type === "agree")) state.phase = "readback";
+  const ctx: Ctx = { catalogue: opts.catalogue, index: opts.index, touched: new Set(), seq: 0, at: 0, lastTouchAt: -1 };
+  let lastAgreeAt = -1;
+  actions.forEach((a, i) => {
+    ctx.at = i;
+    if (a.type === "agree") lastAgreeAt = i;
+    applyOne(state, a, ctx);
+  });
+  // Any change after the buyer agreed (an earlier line, or earlier in this one) reopens the read-back:
+  // "haan sahi hai, bas Kolam 10 kilo kar do" must be read back again before it is pakka.
+  if (state.phase === "agreed" && ctx.touched.size && ctx.lastTouchAt > lastAgreeAt) state.phase = "readback";
   for (const c of state.candidates) {
     c.needs = computeNeeds(c);
     if (opts.review && ctx.touched.has(c.id)) c.needsReview = true;

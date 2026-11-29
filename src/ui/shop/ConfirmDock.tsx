@@ -3,6 +3,7 @@
 import type { Desk } from "../useDesk";
 import { isPakka } from "./OrderStack";
 import { Px } from "../pixel/Sprite";
+import { NOTHING_TO_BILL } from "@/engine/bill";
 
 export function ConfirmDock({ desk }: { desk: Desk }) {
   const { session, issues } = desk;
@@ -34,7 +35,7 @@ export function ConfirmDock({ desk }: { desk: Desk }) {
               </li>
             ))}
           </ul>
-          {!issues.some((i) => i.problem === "nothing confirmed yet") && (
+          {!issues.some((i) => NOTHING_TO_BILL.includes(i.problem)) && (
             <button type="button" className="link-btn" onClick={() => void desk.confirm(true)}>
               Bill what is clear
             </button>

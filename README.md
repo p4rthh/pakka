@@ -78,7 +78,8 @@ All are optional. See `.env.example`, and copy it to `.env.local` for `npm run d
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | Any OpenAI-compatible server, for example a local Ollama at `http://localhost:11434/v1`. The key is optional. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Anthropic, paid. Default `claude-haiku-5-5`. Tried last. |
 | `PAKKA_LLM_PROVIDER` | Overrides the chain: one provider (`gemini`), an order (`cloudflare,gemini`), or `rules` (never call an LLM). |
-| `PAKKA_LLM_RATE_PER_MIN`, `PAKKA_LLM_RATE_PER_DAY` | LLM lines allowed per visitor. Defaults are 20 a minute and 150 a day; `0` means no limit. Over the limit, lines use the rules. |
+| `PAKKA_LLM_RATE_PER_MIN`, `PAKKA_LLM_RATE_PER_DAY` | LLM lines allowed per visitor. Defaults are 20 a minute and 40 a day; `0` means no limit. Over the limit, lines use the rules. |
+| `PAKKA_LLM_GLOBAL_PER_DAY` | LLM lines allowed per UTC day for all visitors together, kept under the free provider allowance. Default 200; `0` means no limit. Over it, every line uses the rules. |
 | `LLM_TIMEOUT_MS` | Per-request timeout for the OpenAI-compatible providers. Default 20000 (Workers AI takes 3 to 9 seconds a line). |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Keeps sessions and insights in Upstash Redis, so a call survives serverless cold starts. Vercel's Upstash integration sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead, and those work too. Unset means in memory. |
 | `TWILIO_*`, `EXOTEL_*` | For the telephony adapters. They are stubs, so these only change the "key not set" message. |
@@ -155,7 +156,7 @@ The engine handles:
 | `POST /api/sessions/:id/readback` |  | Session with the read-back text |
 | `POST /api/sessions/:id/confirm` | `{force?}` | Bill, packing slip and WhatsApp link, or `409 {issues}` |
 | `GET /api/insights` | `?date=YYYY-MM-DD` | Daily lost sales, swaps, not-stocked asks, brand asks, mol-bhav discounts given |
-| `POST /api/interpret` | `{buyerType, utterances[]}` | Stateless: final state and a draft bill for a whole transcript |
+| `POST /api/interpret` | `{buyerType, utterances[]}` | Stateless: final state and a draft bill for a whole transcript (at most 50 lines of 500 characters) |
 | `POST /api/telephony/:provider` | provider webhook | `501`: stub that parses the payload (see below) |
 
 Sessions and insights are kept in Upstash Redis when it is configured (calls expire after a day, insights after a week). Otherwise they are kept in memory and cleared on restart. The insights view is seeded with a few earlier calls from "today" so it is not empty on first load.

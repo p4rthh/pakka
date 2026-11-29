@@ -26,6 +26,7 @@ import {
 } from "../engine";
 import { kvFromEnv, type Kv } from "./kv";
 import { rateLimitFromEnv, takeLlmLine } from "./ratelimit";
+import { SESSION_BUSY } from "./http";
 
 // Session and insight store. Records live in a Kv: Upstash Redis when its env
 // vars are set (so a call survives Vercel cold starts and instance hops), else
@@ -75,8 +76,12 @@ function deps(): StoreDeps {
 /** A call is kept for a day; insights for a week. */
 const SESSION_TTL_SEC = 86_400;
 const INSIGHTS_TTL_SEC = 8 * 86_400;
-const LOCK_TTL_MS = 45_000;
-const LOCK_WAIT_MS = 40_000;
+// A line can take up to ~45 s when a provider is slow (each provider gets LLM_TIMEOUT_MS, and the
+// chain stops starting new ones after 25 s), so the lock outlives that with room for the Redis calls.
+const LOCK_TTL_MS = 60_000;
+const LOCK_WAIT_MS = 55_000;
+/** Lines per call. A real call is a few dozen; past this the session (sent back on every line) gets too big. */
+export const MAX_LINES = 300;
 
 const sessionKey = (id: string) => `pakka:session:${id}`;
 const ID_RE = /^[0-9a-f-]{36}$/i;
@@ -123,6 +128,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * and holding a Kv lock so another instance cannot interleave. undefined if there is no such session.
  */
 async function withSession<T>(id: string, fn: (s: Session, d: StoreDeps) => Promise<T>): Promise<T | undefined> {
+  // A malformed id is no session: answer before taking a lock on an arbitrary key.
+  if (!ID_RE.test(id)) return undefined;
   const prev = queues.get(id) ?? Promise.resolve();
   const run = prev.then(async () => {
     const d = deps();
@@ -130,7 +137,7 @@ async function withSession<T>(id: string, fn: (s: Session, d: StoreDeps) => Prom
     const token = crypto.randomUUID();
     const waitUntil = Date.now() + LOCK_WAIT_MS;
     while (!(await d.kv.setNx(lockKey, token, LOCK_TTL_MS))) {
-      if (Date.now() > waitUntil) throw new Error("session busy, try again");
+      if (Date.now() > waitUntil) throw new Error(SESSION_BUSY);
       await sleep(100);
     }
     try {
@@ -171,7 +178,7 @@ async function extractorFor(session: Session, visitor: string | undefined, d: St
   if (!cfg.chain.length) return { extractor: rulesExtractor };
   const verdict = await takeLlmLine(d.kv, visitor ?? `session-${session.id}`, rateLimitFromEnv(d.env), d.now()).catch(() => ({ ok: true }) as const);
   if (!verdict.ok) {
-    return { extractor: rulesExtractor, warning: `LLM limit for this visitor reached (${verdict.reason}): using rule-based extraction` };
+    return { extractor: rulesExtractor, warning: `LLM limit reached (${verdict.reason}): using rule-based extraction` };
   }
   return { extractor: llmExtractor(clientsFromConfig(cfg, d.env, d.fetchImpl)) };
 }
@@ -207,6 +214,7 @@ export type UtteranceResult = { ok: true; line: TranscriptLine; session: Session
 export async function addUtterance(id: string, utt: Utterance, visitor?: string): Promise<UtteranceResult> {
   const r = await withSession(id, async (session, d): Promise<UtteranceResult> => {
     if (session.result) return { ok: false, status: 409, error: "order already confirmed" };
+    if (session.state.transcript.length >= MAX_LINES) return { ok: false, status: 409, error: `call too long (${MAX_LINES} lines): start a new call` };
     const { extractor, warning } = await extractorFor(session, visitor, d);
     const out = await processUtterance(session.state, utt, { catalogue, extractor, fallback: rulesExtractor });
     session.state = out.state;

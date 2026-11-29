@@ -7,7 +7,9 @@ import { adapters, missingEnv } from "@/telephony/adapter";
  * answers 501. See docs/TELEPHONY.md for wiring it to a session.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ provider: string }> }) {
-  const adapter = adapters[(await ctx.params).provider];
+  const name = (await ctx.params).provider;
+  // Own keys only: "constructor" or "__proto__" must be an unknown provider, not an object off the prototype.
+  const adapter = Object.hasOwn(adapters, name) ? adapters[name] : undefined;
   if (!adapter) return error(404, "unknown telephony provider", { providers: Object.keys(adapters) });
   let body: Record<string, unknown> = {};
   const type = req.headers.get("content-type") ?? "";

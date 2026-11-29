@@ -1,4 +1,4 @@
-import { error, json, readJson } from "@/server/http";
+import { error, guarded, json, readJson } from "@/server/http";
 import { createSession, sessionView } from "@/server/store";
 import { MAX_DELIVERY, validCharge } from "@/engine";
 
@@ -18,12 +18,14 @@ export async function POST(req: Request) {
   if (deliveryCharge !== undefined && !validCharge(deliveryCharge)) {
     return error(400, `deliveryCharge must be a number of rupees from 0 to ${MAX_DELIVERY}`);
   }
-  const session = await createSession({
-    buyerType: body.buyerType as "household" | "wholesaler" | undefined,
-    buyerName: str(body.buyerName),
-    buyerPhone: str(body.buyerPhone),
-    mode: body.mode === "rules" ? "rules" : "auto",
-    deliveryCharge,
+  return guarded(async () => {
+    const session = await createSession({
+      buyerType: body.buyerType as "household" | "wholesaler" | undefined,
+      buyerName: str(body.buyerName),
+      buyerPhone: str(body.buyerPhone),
+      mode: body.mode === "rules" ? "rules" : "auto",
+      deliveryCharge,
+    });
+    return json(sessionView(session), 201);
   });
-  return json(sessionView(session), 201);
 }
