@@ -2,10 +2,11 @@ import { catalogue } from "../data/catalogue";
 import {
   buildBill,
   buildPackingSlip,
-  clientFromConfig,
+  clientsFromConfig,
   confirmIssues,
   createConversation,
   insightsFromCall,
+  llmCooldowns,
   llmExtractor,
   processUtterance,
   resolveLlmConfig,
@@ -23,10 +24,14 @@ import {
   type TranscriptLine,
   type Utterance,
 } from "../engine";
+import { kvFromEnv, type Kv } from "./kv";
+import { rateLimitFromEnv, takeLlmLine } from "./ratelimit";
 
-// In-memory session and insight store for the prototype. One Node process
-// (dev server or the Docker container) holds all calls; restart clears them.
-// Swap this module for a database without touching the engine or the UI.
+// Session and insight store. Records live in a Kv: Upstash Redis when its env
+// vars are set (so a call survives Vercel cold starts and instance hops), else
+// an in-process map (one Node process holds all calls; restart clears them).
+// Every change to a session runs under a per-session lock, so two lines said
+// quickly, even when they reach different instances, are applied in order.
 
 export type ExtractorMode = "auto" | "rules";
 
@@ -38,8 +43,6 @@ export interface Session {
   mode: ExtractorMode;
   state: ConversationState;
   result?: ConfirmResult;
-  /** Serialises utterance processing so fast speech input cannot race. */
-  queue: Promise<unknown>;
 }
 
 export interface ConfirmResult {
@@ -48,13 +51,35 @@ export interface ConfirmResult {
   whatsapp: { text: string; url: string };
 }
 
-interface Store {
-  sessions: Map<string, Session>;
-  insights: InsightEvent[];
-  billSeq: number;
+type Env = Record<string, string | undefined>;
+
+interface StoreDeps {
+  env: Env;
+  kv: Kv;
+  fetchImpl?: typeof fetch;
+  now: () => number;
 }
 
-const g = globalThis as unknown as { __pakkaStore?: Store };
+let overrides: Partial<StoreDeps> | null = null;
+
+/** Tests swap the env, Kv, fetch or clock; null restores process.env and the real store. */
+export function setStoreDepsForTests(d: Partial<StoreDeps> | null): void {
+  overrides = d;
+}
+
+function deps(): StoreDeps {
+  const env = overrides?.env ?? process.env;
+  return { env, kv: overrides?.kv ?? kvFromEnv(env), fetchImpl: overrides?.fetchImpl, now: overrides?.now ?? Date.now };
+}
+
+/** A call is kept for a day; insights for a week. */
+const SESSION_TTL_SEC = 86_400;
+const INSIGHTS_TTL_SEC = 8 * 86_400;
+const LOCK_TTL_MS = 45_000;
+const LOCK_WAIT_MS = 40_000;
+
+const sessionKey = (id: string) => `pakka:session:${id}`;
+const ID_RE = /^[0-9a-f-]{36}$/i;
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -77,92 +102,157 @@ function seedInsights(): InsightEvent[] {
   ];
 }
 
-function store(): Store {
-  if (!g.__pakkaStore) g.__pakkaStore = { sessions: new Map(), insights: seedInsights(), billSeq: 0 };
-  return g.__pakkaStore;
+
+async function load(kv: Kv, id: string): Promise<Session | undefined> {
+  if (!ID_RE.test(id)) return undefined;
+  const raw = await kv.get(sessionKey(id));
+  return raw ? (JSON.parse(raw) as Session) : undefined;
+}
+
+function save(kv: Kv, session: Session): Promise<void> {
+  return kv.set(sessionKey(session.id), JSON.stringify(session), SESSION_TTL_SEC);
+}
+
+const g = globalThis as unknown as { __pakkaQueues?: Map<string, Promise<unknown>> };
+const queues = (g.__pakkaQueues ??= new Map<string, Promise<unknown>>());
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Run fn on the latest copy of a session, one change at a time: queued in this process,
+ * and holding a Kv lock so another instance cannot interleave. undefined if there is no such session.
+ */
+async function withSession<T>(id: string, fn: (s: Session, d: StoreDeps) => Promise<T>): Promise<T | undefined> {
+  const prev = queues.get(id) ?? Promise.resolve();
+  const run = prev.then(async () => {
+    const d = deps();
+    const lockKey = `pakka:lock:${id}`;
+    const token = crypto.randomUUID();
+    const waitUntil = Date.now() + LOCK_WAIT_MS;
+    while (!(await d.kv.setNx(lockKey, token, LOCK_TTL_MS))) {
+      if (Date.now() > waitUntil) throw new Error("session busy, try again");
+      await sleep(100);
+    }
+    try {
+      const session = await load(d.kv, id);
+      return session ? await fn(session, d) : undefined;
+    } finally {
+      await d.kv.delIf(lockKey, token).catch(() => undefined);
+    }
+  });
+  const tail = run.catch(() => undefined);
+  queues.set(id, tail);
+  void tail.then(() => {
+    if (queues.get(id) === tail) queues.delete(id);
+  });
+  return run;
 }
 
 export function llmStatus() {
-  return resolveLlmConfig(process.env);
+  const env = deps().env;
+  return { ...resolveLlmConfig(env), rateLimit: rateLimitFromEnv(env), cooldowns: llmCooldowns() };
 }
 
-function extractorFor(mode: ExtractorMode): Extractor {
-  if (mode === "rules") return rulesExtractor;
-  const cfg = resolveLlmConfig(process.env);
-  const client = clientFromConfig(cfg, process.env);
-  return client ? llmExtractor(client) : rulesExtractor;
+export function storageStatus() {
+  const kind = deps().kv.kind;
+  return {
+    kind,
+    message:
+      kind === "upstash"
+        ? "Sessions in Upstash Redis: calls survive restarts and serverless cold starts"
+        : "Sessions in memory: a restart clears them (set UPSTASH_REDIS_REST_URL/TOKEN or KV_REST_API_URL/TOKEN to persist)",
+  };
 }
 
-export function createSession(input: {
+/** The extractor for this line: rules in demo mode, without keys, or once the visitor is over the LLM limit. */
+async function extractorFor(session: Session, visitor: string | undefined, d: StoreDeps): Promise<{ extractor: Extractor; warning?: string }> {
+  if (session.mode === "rules") return { extractor: rulesExtractor };
+  const cfg = resolveLlmConfig(d.env);
+  if (!cfg.chain.length) return { extractor: rulesExtractor };
+  const verdict = await takeLlmLine(d.kv, visitor ?? `session-${session.id}`, rateLimitFromEnv(d.env), d.now()).catch(() => ({ ok: true }) as const);
+  if (!verdict.ok) {
+    return { extractor: rulesExtractor, warning: `LLM limit for this visitor reached (${verdict.reason}): using rule-based extraction` };
+  }
+  return { extractor: llmExtractor(clientsFromConfig(cfg, d.env, d.fetchImpl)) };
+}
+
+export async function createSession(input: {
   buyerType?: BuyerType;
   buyerName?: string;
   buyerPhone?: string;
   mode?: ExtractorMode;
   /** Delivery charge (rupees) for this customer; the call can still dispute it. */
   deliveryCharge?: number;
-}): Session {
-  const id = crypto.randomUUID();
+}): Promise<Session> {
   const buyerType: BuyerType = input.buyerType === "wholesaler" ? "wholesaler" : "household";
   const session: Session = {
-    id,
+    id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
     buyerName: input.buyerName?.trim() || (buyerType === "wholesaler" ? "Kirana buyer" : "Household buyer"),
     buyerPhone: input.buyerPhone?.trim() || "",
     mode: input.mode === "rules" ? "rules" : "auto",
     state: createConversation(buyerType, { deliveryCharge: input.deliveryCharge }),
-    queue: Promise.resolve(),
   };
-  store().sessions.set(id, session);
+  await save(deps().kv, session);
   return session;
 }
 
-export function getSession(id: string): Session | undefined {
-  return store().sessions.get(id);
+export function getSession(id: string): Promise<Session | undefined> {
+  return load(deps().kv, id);
 }
 
-export async function addUtterance(session: Session, utt: Utterance): Promise<TranscriptLine> {
-  const run = session.queue.then(async () => {
-    const r = await processUtterance(session.state, utt, {
-      catalogue,
-      extractor: extractorFor(session.mode),
-      fallback: rulesExtractor,
-    });
-    session.state = r.state;
-    return r.line;
+export type UtteranceResult = { ok: true; line: TranscriptLine; session: Session } | { ok: false; status: 404 | 409; error: string };
+
+/** Add one line of the call. visitor (a hashed client address) keys the per-visitor LLM limit. */
+export async function addUtterance(id: string, utt: Utterance, visitor?: string): Promise<UtteranceResult> {
+  const r = await withSession(id, async (session, d): Promise<UtteranceResult> => {
+    if (session.result) return { ok: false, status: 409, error: "order already confirmed" };
+    const { extractor, warning } = await extractorFor(session, visitor, d);
+    const out = await processUtterance(session.state, utt, { catalogue, extractor, fallback: rulesExtractor });
+    session.state = out.state;
+    if (warning && !session.state.warnings.includes(warning)) session.state.warnings.push(warning);
+    await save(d.kv, session);
+    return { ok: true, line: out.line, session };
   });
-  session.queue = run.catch(() => undefined);
-  return run;
+  return r ?? { ok: false, status: 404, error: "no such session" };
 }
 
 /** Shopkeeper pressed "Read back": same as the seller saying "toh final". */
-export async function startReadback(session: Session): Promise<void> {
-  await addUtterance(session, { speaker: "seller", text: "Toh final" });
+export function startReadback(id: string, visitor?: string): Promise<UtteranceResult> {
+  return addUtterance(id, { speaker: "seller", text: "Toh final" }, visitor);
 }
 
-export async function confirmSession(session: Session, force = false): Promise<{ issues: ConfirmIssue[]; result?: ConfirmResult }> {
-  // Bill only after every line already said has been processed.
-  await session.queue;
-  if (session.result) return { issues: [], result: session.result };
-  const issues = confirmIssues(session.state, catalogue);
-  const blocking = force ? issues.filter((i) => i.problem === "nothing confirmed yet") : issues;
-  if (blocking.length) return { issues: blocking };
-  const s = store();
-  s.billSeq += 1;
-  const createdAt = new Date().toISOString();
-  const id = `PK-${createdAt.slice(0, 10).replace(/-/g, "")}-${String(s.billSeq).padStart(3, "0")}`;
-  const bill = buildBill(session.state, catalogue, { id, buyerName: session.buyerName, buyerPhone: session.buyerPhone, createdAt });
-  const result: ConfirmResult = {
-    bill,
-    packingSlip: buildPackingSlip(bill, catalogue),
-    whatsapp: { text: whatsappText(bill), url: whatsappLink(bill) },
-  };
-  session.result = result;
-  s.insights.push(...insightsFromCall(session.state, catalogue, createdAt));
-  return { issues, result };
+export async function confirmSession(
+  id: string,
+  force = false,
+): Promise<{ session: Session; issues: ConfirmIssue[]; result?: ConfirmResult } | undefined> {
+  // Runs after every line already said has been processed (same per-session queue and lock).
+  return withSession(id, async (session, d) => {
+    if (session.result) return { session, issues: [], result: session.result };
+    const issues = confirmIssues(session.state, catalogue);
+    const blocking = force ? issues.filter((i) => i.problem === "nothing confirmed yet") : issues;
+    if (blocking.length) return { session, issues: blocking };
+    const createdAt = new Date(d.now()).toISOString();
+    const day = createdAt.slice(0, 10);
+    const seq = await d.kv.incr(`pakka:billseq:${day}`, 2 * 86_400);
+    const billId = `PK-${day.replace(/-/g, "")}-${String(seq).padStart(3, "0")}`;
+    const bill = buildBill(session.state, catalogue, { id: billId, buyerName: session.buyerName, buyerPhone: session.buyerPhone, createdAt });
+    const result: ConfirmResult = {
+      bill,
+      packingSlip: buildPackingSlip(bill, catalogue),
+      whatsapp: { text: whatsappText(bill), url: whatsappLink(bill) },
+    };
+    session.result = result;
+    await save(d.kv, session);
+    const events = insightsFromCall(session.state, catalogue, createdAt);
+    if (events.length) await d.kv.rpush(`pakka:insights:${day}`, JSON.stringify(events), INSIGHTS_TTL_SEC);
+    return { session, issues, result };
+  });
 }
 
-export function dailyInsights(date = today()) {
-  return summarize(store().insights, catalogue, date);
+export async function dailyInsights(date = today()) {
+  const stored = (await deps().kv.lrange(`pakka:insights:${date}`)).flatMap((raw) => JSON.parse(raw) as InsightEvent[]);
+  return summarize([...(date === today() ? seedInsights() : []), ...stored], catalogue, date);
 }
 
 /** JSON-safe view of a session for the API. */

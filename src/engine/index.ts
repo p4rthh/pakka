@@ -4,7 +4,7 @@ export * from "./types";
 export { createConversation, reduce } from "./reducer";
 export type { ConversationOptions } from "./reducer";
 export { processUtterance, processTranscript, rulesExtractor, IGNORE_BELOW, REVIEW_BELOW } from "./session";
-export type { Extractor, ExtractInput, ProcessOptions, ProcessResult } from "./session";
+export type { Extractor, ExtractInput, ExtractOutcome, ProcessOptions, ProcessResult } from "./session";
 export { extractRules } from "./rules";
 export { parseUtterance, tokenize } from "./parse";
 export { buildReadback, spokenQty } from "./readback";
@@ -16,11 +16,19 @@ export type { DailyInsights } from "./insights";
 export { buildStockCard, nearestAlternative, rateFor, skuById, toBaseQty } from "./stock";
 export {
   resolveLlmConfig,
-  clientFromConfig,
+  clientFor,
+  clientsFromConfig,
   llmExtractor,
+  llmCooldowns,
+  resetLlmCooldowns,
   parseLlmActions,
+  stripReasoning,
+  openAiCompatibleClient,
   anthropicClient,
   geminiClient,
+  envSet,
+  LlmHttpError,
   DEFAULT_MODELS,
+  LLM_PROVIDERS,
 } from "./llm";
-export type { LlmClient, LlmConfig, LlmProvider } from "./llm";
+export type { LlmClient, LlmConfig, LlmExtractorOptions, LlmProvider, LlmTarget, OpenAiCompatibleOptions } from "./llm";

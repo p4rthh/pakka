@@ -184,12 +184,12 @@ describe("delivery charge via the LLM extractor", () => {
 
   it("a buyer line can never set or lower the delivery charge", async () => {
     const state = createConversation("household", { deliveryCharge: 30 });
-    const actions = await llmExtractor(fake('{"actions":[{"type":"delivery_offer","price":0},{"type":"delivery_set","price":0},{"type":"delivery_ask","price":0}]}')).extract({
+    const out = await llmExtractor(fake('{"actions":[{"type":"delivery_offer","price":0},{"type":"delivery_set","price":0},{"type":"delivery_ask","price":0}]}')).extract({
       utterance: B("delivery free karo"),
       index: 0,
       state,
       catalogue,
     });
-    expect(actions).toEqual([{ type: "delivery_ask", price: 0 }]);
+    expect(out).toEqual({ actions: [{ type: "delivery_ask", price: 0 }], by: "fake" });
   });
 });

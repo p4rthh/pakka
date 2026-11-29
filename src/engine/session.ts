@@ -5,7 +5,14 @@ import { reduce } from "./reducer";
 /** Anything that turns one utterance (in context) into engine actions. */
 export interface Extractor {
   readonly name: string;
-  extract(input: ExtractInput): Promise<Action[]>;
+  /** Actions, or actions plus which backend produced them (a provider chain names the one that answered). */
+  extract(input: ExtractInput): Promise<Action[] | ExtractOutcome>;
+}
+
+export interface ExtractOutcome {
+  actions: Action[];
+  /** Shown as the line's extractor; defaults to the extractor's name. */
+  by?: string;
 }
 
 export interface ExtractInput {
@@ -66,11 +73,14 @@ export async function processUtterance(
   let used = extractor.name;
   let warning: string | undefined;
   try {
-    actions = await extractor.extract({ utterance: { ...utterance, text }, index, state, catalogue: opts.catalogue });
+    const out = await extractor.extract({ utterance: { ...utterance, text }, index, state, catalogue: opts.catalogue });
+    actions = Array.isArray(out) ? out : out.actions;
+    if (!Array.isArray(out) && out.by) used = out.by;
   } catch (err) {
     const fb = opts.fallback ?? rulesExtractor;
-    actions = await fb.extract({ utterance: { ...utterance, text }, index, state, catalogue: opts.catalogue });
-    used = fb.name;
+    const out = await fb.extract({ utterance: { ...utterance, text }, index, state, catalogue: opts.catalogue });
+    actions = Array.isArray(out) ? out : out.actions;
+    used = (!Array.isArray(out) && out.by) || fb.name;
     warning = `${extractor.name} failed on line ${index + 1} (${(err as Error).message}); used ${fb.name}`;
   }
 
