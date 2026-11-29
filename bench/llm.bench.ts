@@ -24,7 +24,7 @@ import {
 // Runs all 24 demo-script lines through each configured provider and checks the outcomes
 // tests/engine.test.ts pins for the rule-based extractor. Keys come from the shell, .env.local or .env.
 //   BENCH_PROVIDERS=cloudflare,gemini      only these providers (default: every configured one)
-//   BENCH_MODELS=cloudflare=@cf/google/gemma-4-26b-a4b-it,cloudflare=@cf/qwen/qwen3-30b-a3b-fp8
+//   BENCH_MODELS=cloudflare=@cf/google/gemma-4-26b-a4b-it,cloudflare=@cf/qwen/qwen3.8-27b
 //                                          compare specific models (overrides BENCH_PROVIDERS)
 //   BENCH_DELAY_MS=4000                    gap between calls (default per provider, to stay under free RPM)
 //   BENCH_OUT=/path/results.json           also write the results as JSON
@@ -53,6 +53,13 @@ function skipped(run: LlmTarget[]): Array<{ provider: LlmProvider; reason: strin
     const cfg = resolveLlmConfig({ ...env, PAKKA_LLM_PROVIDER: p });
     return { provider: p, reason: cfg.chain.length ? "not selected" : cfg.message.replace(/: using rule-based extraction$/, "") };
   });
+}
+
+/** The app rests a failing provider; the benchmark asks it every line, so one blip does not skip the next lines. */
+class NoCooldowns extends Map<string, number> {
+  override set(): this {
+    return this;
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -171,7 +178,7 @@ describe("LLM extraction benchmark (24 demo-script lines)", () => {
     it(`${t.provider}:${t.model}`, async () => {
       const gap = Number(env.BENCH_DELAY_MS) >= 0 && env.BENCH_DELAY_MS ? Number(env.BENCH_DELAY_MS) : DEFAULT_GAP_MS[t.provider];
       const b = benchClient(clientFor(t, env), gap);
-      const r = await runAll(`${t.provider}:${t.model}`, llmExtractor(b.client, { cooldowns: new Map(), deadlineMs: Infinity }), b.latencies, b.retries);
+      const r = await runAll(`${t.provider}:${t.model}`, llmExtractor(b.client, { cooldowns: new NoCooldowns(), deadlineMs: Infinity }), b.latencies, b.retries);
       results.push(r);
       if (env.BENCH_STRICT === "1") {
         expect(r.checks.filter((c) => !c.ok)).toEqual([]);

@@ -69,7 +69,7 @@ All are optional. See `.env.example`, and copy it to `.env.local` for `npm run d
 | Variable | Purpose |
 | --- | --- |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Workers AI (free tier). Open-weight model, tried first. |
-| `CLOUDFLARE_MODEL` | Default `@cf/qwen/qwen3-30b-a3b-fp8`. `@cf/google/gemma-4-26b-a4b-it` also works. |
+| `CLOUDFLARE_MODEL` | Default `@cf/google/gemma-4-26b-a4b-it`. `@cf/qwen/qwen3.8-27b` also works, but costs about five times as many Neurons a line. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Google AI Studio (free tier). Default `gemini-3.5-flash-lite`; open-weight `gemma-4-26b-a4b-it` also works. |
 | `GROQ_API_KEY`, `GROQ_MODEL` | Groq (free tier). Default `openai/gpt-oss-120b`. The free plan allows about 3 lines a minute, so Groq is a fallback. |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | OpenRouter `:free` models. Default `google/gemma-4-26b-a4b-it:free`. Free accounts get 50 requests a day. |
@@ -77,7 +77,7 @@ All are optional. See `.env.example`, and copy it to `.env.local` for `npm run d
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Anthropic, paid. Default `claude-haiku-5-5`. Tried last. |
 | `PAKKA_LLM_PROVIDER` | Overrides the chain: one provider (`gemini`), an order (`cloudflare,gemini`), or `rules` (never call an LLM). |
 | `PAKKA_LLM_RATE_PER_MIN`, `PAKKA_LLM_RATE_PER_DAY` | LLM lines allowed per visitor. Defaults are 20 a minute and 150 a day; `0` means no limit. Over the limit, lines use the rules. |
-| `LLM_TIMEOUT_MS` | Per-request timeout for the OpenAI-compatible providers. Default 12000. |
+| `LLM_TIMEOUT_MS` | Per-request timeout for the OpenAI-compatible providers. Default 20000 (Workers AI takes 3 to 9 seconds a line). |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Keeps sessions and insights in Upstash Redis, so a call survives serverless cold starts. Vercel's Upstash integration sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead, and those work too. Unset means in memory. |
 | `TWILIO_*`, `EXOTEL_*` | For the telephony adapters. They are stubs, so these only change the "key not set" message. |
 
@@ -89,7 +89,7 @@ Every configured provider is tried for each live line, in this order: Cloudflare
 
 The free tiers need an account but no card:
 
-1. **Cloudflare** (about 685 lines a day with Qwen3, or 390 with Gemma 4): sign up at <https://dash.cloudflare.com>. Copy the Account ID from the Workers AI page, and create an API token with the *Workers AI* permission.
+1. **Cloudflare** (Gemma 4 uses 30 to 40 Neurons a line, so the free 10,000 Neurons cover about 250 to 330 lines a day): sign up at <https://dash.cloudflare.com>. Copy the Account ID from the Workers AI page, and create an API token with the *Workers AI* permission.
 2. **Google AI Studio**: sign in at <https://aistudio.google.com/apikey> and create a key.
 3. **Groq** (optional fallback): <https://console.groq.com/keys>.
 
@@ -97,7 +97,7 @@ The prompt sends the instructions and the catalogue as one fixed system prompt, 
 
 The demo-script buttons always use the rule-based extractor, so a replay matches the recorded video whatever keys are set.
 
-`npm run bench:llm` runs the 24 demo-script lines through each configured provider. It reports how many outcome checks pass: script A totals ₹15,430; script B totals ₹803 with ₹10 saved and Kolam at 10 kg; script C records a ₹750 lost sale and Amul butter as not stocked. It also reports how many lines the model answered without falling back, and the latency. Providers without keys are skipped. To compare models, set `BENCH_MODELS=cloudflare=@cf/google/gemma-4-26b-a4b-it,cloudflare=@cf/qwen/qwen3-30b-a3b-fp8`. To write the results to a JSON file, set `BENCH_OUT=results.json`.
+`npm run bench:llm` runs the 24 demo-script lines through each configured provider. It reports how many outcome checks pass: script A totals ₹15,430; script B totals ₹803 with ₹10 saved and Kolam at 10 kg; script C records a ₹750 lost sale and Amul butter as not stocked. It also reports how many lines the model answered without falling back, and the latency. Providers without keys are skipped. To compare models, set `BENCH_MODELS=cloudflare=@cf/google/gemma-4-26b-a4b-it,cloudflare=@cf/qwen/qwen3.8-27b`. To write the results to a JSON file, set `BENCH_OUT=results.json`.
 
 ## Architecture
 

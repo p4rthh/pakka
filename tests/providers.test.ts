@@ -88,6 +88,23 @@ describe("stripReasoning", () => {
     expect(stripReasoning("<think>cut off by max_tokens {")).toBe("");
     expect(stripReasoning('{"actions":[]}')).toBe('{"actions":[]}');
   });
+  it("accepts the shapes open-weight models drift into: {}, a bare list, one unwrapped action, a bare SKU id ref", () => {
+    expect(parseLlmActions("{}", catalogue)).toEqual({ actions: [], dropped: 0 });
+    expect(parseLlmActions('[{"type":"agree"}]', catalogue)).toEqual({ actions: [{ type: "agree" }], dropped: 0 });
+    expect(parseLlmActions('{"type":"price_offer","ref":"oil-fortune-sunflower","price":155}', catalogue)).toEqual({
+      actions: [{ type: "price_offer", ref: { label: "oil-fortune-sunflower", skuIds: ["oil-fortune-sunflower"], categoryOnly: undefined, category: "oil" }, price: 155 }],
+      dropped: 0,
+    });
+    // Still strict: an unknown bare id is dropped, and an object with neither actions nor type is rejected.
+    expect(parseLlmActions('{"actions":[{"type":"confirm","ref":"made-up","qty":{"value":1}}]}', catalogue).dropped).toBe(1);
+    expect(() => parseLlmActions('{"action":{"type":"agree"}}', catalogue)).toThrow(/no actions array/);
+  });
+
+  it("declining an out-of-stock product as a substitute is misaimed and fails validation", () => {
+    const decline = (id: string) => parseLlmActions(`{"actions":[{"type":"reject","ref":{"label":"x","skuIds":["${id}"]},"reason":"declined-substitute"}]}`, catalogue);
+    expect(decline("rice-india-gate")).toMatchObject({ actions: [], dropped: 1 }); // out of stock: the product still wanted
+    expect(decline("rice-daawat")).toMatchObject({ actions: [{ type: "reject", reason: "declined-substitute" }], dropped: 0 });
+  });
   it("parseLlmActions ignores braces inside a think block", () => {
     expect(parseLlmActions('<think>maybe {"type":"agree"}</think>{"actions":[]}', catalogue)).toEqual({ actions: [], dropped: 0 });
   });
@@ -108,21 +125,21 @@ describe("provider presets", () => {
   it("default chain: Cloudflare, Google AI Studio, Groq, OpenRouter, custom, then Anthropic", () => {
     const cfg = resolveLlmConfig(env);
     expect(cfg.chain).toEqual([
-      { provider: "cloudflare", model: "@cf/qwen/qwen3-30b-a3b-fp8" },
+      { provider: "cloudflare", model: "@cf/google/gemma-4-26b-a4b-it" },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "groq", model: "openai/gpt-oss-120b" },
       { provider: "openrouter", model: "google/gemma-4-26b-a4b-it:free" },
       { provider: "custom", model: "llama3.3" },
       { provider: "anthropic", model: "claude-haiku-5-5" },
     ]);
-    expect(cfg).toMatchObject({ provider: "cloudflare", model: "@cf/qwen/qwen3-30b-a3b-fp8" });
+    expect(cfg).toMatchObject({ provider: "cloudflare", model: "@cf/google/gemma-4-26b-a4b-it" });
     expect(cfg.message).toMatch(/^LLM extraction: cloudflare, then gemini, then groq, then openrouter, then custom, then anthropic, then rules \(/);
   });
 
   it("needs every key a provider uses; model env vars override defaults", () => {
     expect(resolveLlmConfig({ CLOUDFLARE_API_TOKEN: "t" }).provider).toBeNull();
     expect(resolveLlmConfig({ LLM_BASE_URL: "http://x/v1" }).provider).toBeNull();
-    expect(resolveLlmConfig({ CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_MODEL: "@cf/google/gemma-4-26b-a4b-it" }).model).toBe("@cf/google/gemma-4-26b-a4b-it");
+    expect(resolveLlmConfig({ CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_MODEL: "@cf/qwen/qwen3.8-27b" }).model).toBe("@cf/qwen/qwen3.8-27b");
   });
 
   it("no keys at all still says 'key not set' (CI and the UI look for it)", () => {
@@ -148,9 +165,17 @@ describe("provider presets", () => {
       ["https://openrouter.ai/api/v1/chat/completions", "Bearer or"],
       ["http://localhost:11434/v1/chat/completions", undefined],
     ]);
-    // Qwen3 on Workers AI answers without thinking; gpt-oss on Groq reasons as little as possible.
-    expect((seen[0].body.messages as Array<{ content: string }>)[1].content).toMatch(/\/no_think$/);
+    // Thinking is switched off where each server supports it; gpt-oss on Groq reasons as little as possible.
+    expect(seen[0].body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect((seen[0].body.messages as Array<{ content: string }>)[1].content).toBe("u");
     expect(seen[1].body.reasoning_effort).toBe("low");
+    expect(seen[2].body.reasoning).toEqual({ enabled: false });
+    expect(seen[3].body.chat_template_kwargs).toEqual({ enable_thinking: false });
+
+    // Qwen3 on a custom server (e.g. Ollama, which ignores chat_template_kwargs) also gets /no_think.
+    const customQwen = stubFetch(chat("{}"));
+    await clientFor({ provider: "custom", model: "qwen3:30b" }, env, customQwen.impl).complete("s", "u");
+    expect((customQwen.seen[0].body.messages as Array<{ content: string }>)[1].content).toMatch(/\/no_think$/);
 
     const groqQwen = stubFetch(chat("{}"));
     await clientFor({ provider: "groq", model: "qwen/qwen3-32b" }, env, groqQwen.impl).complete("s", "u");

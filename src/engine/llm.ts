@@ -37,8 +37,10 @@ export interface LlmConfig {
 }
 
 export const DEFAULT_MODELS: Record<LlmProvider, string> = {
-  // Open-weight Qwen3 MoE (3B active): the most lines per day on Workers AI's free 10,000 Neurons.
-  cloudflare: "@cf/qwen/qwen3-30b-a3b-fp8",
+  // Open-weight Gemma 4 MoE (4B active). Measured on Workers AI with thinking off: 30-40 Neurons and
+  // about 1 s a line, so the free 10,000 Neurons a day cover roughly 250-330 lines.
+  // @cf/qwen/qwen3.8-27b also works.
+  cloudflare: "@cf/google/gemma-4-26b-a4b-it",
   gemini: "gemini-3.5-flash-lite",
   groq: "openai/gpt-oss-120b",
   openrouter: "google/gemma-4-26b-a4b-it:free",
@@ -141,8 +143,8 @@ function httpError(provider: string, res: Response): LlmHttpError {
   return new LlmHttpError(provider, res.status, Number.isFinite(ra) && ra > 0 ? ra : undefined);
 }
 
-/** Per-request timeout. Free tiers answer a line in 1-3 s; a stuck provider should not hold the call. */
-export const LLM_TIMEOUT_MS = 12000;
+/** Per-request timeout. Workers AI takes 3-9 s for a line (measured); a stuck provider should not hold the call. */
+export const LLM_TIMEOUT_MS = 20000;
 /** Room for the largest observed reply (~120 tokens) without letting a runaway answer burn quota. */
 export const LLM_MAX_TOKENS = 512;
 
@@ -277,27 +279,38 @@ export function clientFor(target: LlmTarget, env: Env, fetchImpl?: typeof fetch)
   const qwen3 = /qwen3/i.test(model);
   // Reasoning models: ask for the cheapest reasoning so the reply is the JSON, not an essay.
   const reasoning = /gpt-oss/i.test(model) ? { reasoning_effort: "low" } : undefined;
-  const common = { provider, model, timeoutMs, fetchImpl, noThink: qwen3, extraBody: reasoning };
+  // Hybrid thinking models (Gemma 4, Qwen3) think by default; this chat-template switch turns it off on
+  // Workers AI, vLLM and SGLang. Measured on Workers AI: Gemma 4 spent all 512 tokens thinking without it.
+  const thinkingOff = { chat_template_kwargs: { enable_thinking: false } };
+  const common = { provider, model, timeoutMs, fetchImpl, extraBody: reasoning };
   switch (provider) {
     case "cloudflare":
       return openAiCompatibleClient({
         ...common,
         baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(key("CLOUDFLARE_ACCOUNT_ID"))}/ai/v1`,
         apiKey: key("CLOUDFLARE_API_TOKEN"),
+        extraBody: { ...thinkingOff, ...reasoning },
       });
     case "groq":
       return openAiCompatibleClient({
         ...common,
         baseUrl: "https://api.groq.com/openai/v1",
         apiKey: key("GROQ_API_KEY"),
-        // Groq's Qwen3 turns thinking off with reasoning_effort "none" rather than the /no_think switch.
-        noThink: false,
+        // Groq's Qwen3 turns thinking off with reasoning_effort "none".
         extraBody: qwen3 ? { reasoning_effort: "none" } : reasoning,
       });
     case "openrouter":
-      return openAiCompatibleClient({ ...common, baseUrl: "https://openrouter.ai/api/v1", apiKey: key("OPENROUTER_API_KEY") });
+      // OpenRouter's normalised switch for thinking models.
+      return openAiCompatibleClient({ ...common, baseUrl: "https://openrouter.ai/api/v1", apiKey: key("OPENROUTER_API_KEY"), extraBody: reasoning ?? { reasoning: { enabled: false } } });
     case "custom":
-      return openAiCompatibleClient({ ...common, baseUrl: key("LLM_BASE_URL"), apiKey: envSet(env.LLM_API_KEY) ? key("LLM_API_KEY") : undefined });
+      // Ollama ignores chat_template_kwargs, so Qwen3 there also gets its /no_think soft switch.
+      return openAiCompatibleClient({
+        ...common,
+        baseUrl: key("LLM_BASE_URL"),
+        apiKey: envSet(env.LLM_API_KEY) ? key("LLM_API_KEY") : undefined,
+        noThink: qwen3,
+        extraBody: { ...thinkingOff, ...reasoning },
+      });
     case "gemini":
       return geminiClient(key("GEMINI_API_KEY"), model, fetchImpl);
     case "anthropic":
@@ -316,7 +329,7 @@ Action types (use catalogue ids in skuIds; several ids when the words fit severa
 - {"type":"browse","category":"<category id>","skuIds":[...],"label":"<words>"}  buyer asks what is available ("rice mein kya kya hai")
 - {"type":"ask","ref":REF,"qty":QTY?}  buyer asks about / mentions a product without committing
 - {"type":"confirm","ref":REF,"qty":QTY?}  buyer commits to a product ("de do", "chahiye", a list with quantities)
-- {"type":"reject","ref":REF,"reason":"price"|"changed-mind"|"swapped"|"declined-substitute"|"other"}  buyer drops a product ("nahi", "mehenga hai", "X ki jagah Y"). When the buyer refuses what the seller offered in place of an out-of-stock product but still wants that product ("nahi, mujhe wahi brand chahiye"), reject only the substitute with reason "declined-substitute"; the product still wanted is not rejected
+- {"type":"reject","ref":REF,"reason":"price"|"changed-mind"|"swapped"|"declined-substitute"|"other"}  buyer drops a product ("nahi", "mehenga hai", "X ki jagah Y"). When the buyer refuses what the seller offered in place of an out-of-stock product but still wants that product ("nahi, mujhe wahi brand chahiye"), reject only the substitute (ref = the product the seller offered instead) with reason "declined-substitute"; the out-of-stock product still wanted is not rejected
 - {"type":"set_qty","ref":REF,"qty":QTY}  buyer corrects a quantity ("5 nahi, 10 kilo kar do")
 - {"type":"accept_focus","qty":QTY?} / {"type":"reject_focus","reason":...}  buyer says "chalega"/"nahi" without naming the product (refers to what the seller just offered or what was last discussed)
 - {"type":"suggest","skuIds":[...]}  seller mentions or offers products (seller lines never confirm anything)
@@ -336,9 +349,9 @@ Delivery charge (one figure in rupees for the whole order; RUPEES = number, 0 = 
 - {"type":"delivery_refuse"}  seller keeps the delivery charge ("nahi, delivery charge lagega")
 - {"type":"delivery_accept","price":RUPEES?}  buyer says yes to the seller's delivery figure
 "delivery charge kitna?" alone is a question: no action. The seller's last figure is the one billed; an offer never raises the charge.
-REF = {"label":"<words as spoken>","skuIds":["id",...],"categoryOnly":bool?,"category":"<category id>"?}
+REF = {"label":"<words as spoken>","skuIds":["id",...],"categoryOnly":bool?,"category":"<category id>"?} (always an object with skuIds, never a bare id)
 QTY = {"value":number,"unit":"kg"|"gram"|"litre"|"packet"|"piece"|"bori"|"dabba"} (omit unit if none was said)
-Numbers followed by rupaye/rs are prices, not quantities. Output only JSON, no prose.`;
+Numbers followed by rupaye/rs are prices, not quantities. Output only compact JSON on one line, no prose; {"actions":[]} when the line implies nothing.`;
 
 function catalogueBrief(catalogue: Catalogue): string {
   return catalogue.skus
@@ -421,6 +434,8 @@ function vQty(q: unknown): Qty | undefined {
 }
 
 function vRef(r: unknown, catalogue: Catalogue): ItemRef | null {
+  // A bare SKU id ("dal-toor") is unambiguous; anything else that is not an object is not a ref.
+  if (typeof r === "string") return catalogue.skus.some((s) => s.id === r) ? vRef({ label: r, skuIds: [r] }, catalogue) : null;
   if (!r || typeof r !== "object") return null;
   const o = r as { label?: unknown; skuIds?: unknown; categoryOnly?: unknown; category?: unknown };
   const known = new Set(catalogue.skus.map((s) => s.id));
@@ -465,16 +480,31 @@ export interface ParsedLlmActions {
   dropped: number;
 }
 
+/**
+ * The action list from model output. Besides {"actions":[...]}, open-weight models (measured on Gemma 4)
+ * sometimes send a bare [...] list, one unwrapped action {"type":...}, or {} for a line with nothing to do.
+ */
+function actionList(raw: string): unknown[] {
+  const arr = raw.trimStart().startsWith("[");
+  const start = raw.indexOf(arr ? "[" : "{");
+  const end = raw.lastIndexOf(arr ? "]" : "}");
+  if (start < 0 || end <= start) throw new Error("no JSON in model output");
+  const parsed = JSON.parse(raw.slice(start, end + 1)) as unknown;
+  if (Array.isArray(parsed)) return parsed;
+  const o = parsed as { actions?: unknown; type?: unknown } | null;
+  if (!o || typeof o !== "object") throw new Error("model output has no actions array");
+  if (Array.isArray(o.actions)) return o.actions;
+  if (typeof o.type === "string" && o.actions === undefined) return [o];
+  if (Object.keys(o).length === 0) return [];
+  throw new Error("model output has no actions array");
+}
+
 /** Validate untrusted model output into engine actions. Throws if there is no usable JSON. */
 export function parseLlmActions(output: string, catalogue: Catalogue): ParsedLlmActions {
   const raw = stripReasoning(output);
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("no JSON in model output");
-  const parsed = JSON.parse(raw.slice(start, end + 1)) as { actions?: unknown };
-  if (!Array.isArray(parsed.actions)) throw new Error("model output has no actions array");
+  const list = actionList(raw);
   const out: Action[] = [];
-  for (const a of parsed.actions as Array<Record<string, unknown>>) {
+  for (const a of list as Array<Record<string, unknown>>) {
     if (!a || typeof a !== "object") continue;
     const reason = (REASONS.has(a.reason as RejectReason) ? a.reason : "other") as RejectReason;
     switch (a.type) {
@@ -493,7 +523,10 @@ export function parseLlmActions(output: string, catalogue: Catalogue): ParsedLlm
       }
       case "reject": {
         const ref = vRef(a.ref, catalogue);
-        if (ref) out.push({ type: "reject", ref, reason });
+        // A substitute is offered because it is in stock: "declining" an out-of-stock product as a
+        // substitute means the model aimed at the product the buyer still wants, so the action is invalid.
+        const misaimed = reason === "declined-substitute" && ref?.skuIds.every((id) => catalogue.skus.find((s) => s.id === id)!.stock <= 0);
+        if (ref && !misaimed) out.push({ type: "reject", ref, reason });
         break;
       }
       case "set_qty": {
@@ -558,7 +591,7 @@ export function parseLlmActions(output: string, catalogue: Catalogue): ParsedLlm
         break;
     }
   }
-  return { actions: out, dropped: (parsed.actions as unknown[]).length - out.length };
+  return { actions: out, dropped: list.length - out.length };
 }
 
 /** How long to skip a provider after a failure, so a spent free quota does not add latency to every line. */
