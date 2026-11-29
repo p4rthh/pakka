@@ -67,6 +67,7 @@ export function OrderStack({ desk }: { desk: Desk }) {
             data-look={look}
             data-state={c.state}
             data-testid={`candidate-${c.skuId ?? c.label}`}
+            data-cid={c.id}
           >
             <div className="item-main">
               <span className="item-name">{c.label}</span>
