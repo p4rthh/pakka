@@ -12,12 +12,19 @@ import type {
 import { buildStockCard, categoryLabel, skuById } from "./stock";
 import { buildReadback } from "./readback";
 import { listRateOf, liveOffer, openDeal, validRate } from "./bargain";
+import { deliveryDue, initialDelivery, validCharge } from "./delivery";
 
 // Pure reducer: (state, actions) -> new state. All conversation memory lives
 // here: candidate states, quantities, corrections, focus for "chalega"/"nahi"
 // without a product name, and the read-back text.
 
-export function createConversation(buyerType: BuyerType): ConversationState {
+export interface ConversationOptions {
+  /** Delivery charge (rupees) set up for this customer before the call. Omitted or 0 = none. */
+  deliveryCharge?: number;
+}
+
+export function createConversation(buyerType: BuyerType, opts: ConversationOptions = {}): ConversationState {
+  const delivery = initialDelivery(opts.deliveryCharge);
   return {
     buyerType,
     transcript: [],
@@ -27,6 +34,7 @@ export function createConversation(buyerType: BuyerType): ConversationState {
     readback: null,
     focusId: null,
     suggestion: null,
+    ...(delivery ? { delivery } : {}),
     warnings: [],
     nextCandidateId: 1,
   };
@@ -346,6 +354,47 @@ function applyOne(state: ConversationState, a: Action, ctx: Ctx) {
       c.listRate = list;
       c.bargain = { ...c.bargain, status: "agreed", at: ctx.index };
       note(c, ctx, `mol-bhav pakka: ${rs(list!)} -> ${rs(offered)}`, state);
+      return;
+    }
+    case "delivery_set": {
+      // Only the seller states the charge; this is also how they explicitly raise it.
+      if (!validCharge(a.price)) return;
+      if (state.delivery?.charge === a.price && state.delivery.agreed === undefined) return;
+      state.delivery = { charge: a.price, status: "set", at: ctx.index };
+      ctx.touched.add("delivery");
+      return;
+    }
+    case "delivery_ask": {
+      const d = state.delivery;
+      const due = deliveryDue(d);
+      if (!d || !due) return; // nothing to dispute: no charge, or already free
+      const asked = validCharge(a.price) && a.price < due ? a.price : undefined;
+      state.delivery = { ...d, status: "disputed", asked, at: ctx.index };
+      ctx.touched.add("delivery");
+      return;
+    }
+    case "delivery_offer": {
+      const d = state.delivery;
+      const due = deliveryDue(d);
+      if (!d || due === undefined) return;
+      const price = a.price ?? (d.status === "disputed" ? d.asked : undefined);
+      // An offer only ever brings the charge down; raising it needs an explicit delivery_set.
+      if (!validCharge(price) || price >= due) return;
+      state.delivery = { ...d, status: "settled", agreed: price, acceptedAt: undefined, at: ctx.index };
+      ctx.touched.add("delivery");
+      return;
+    }
+    case "delivery_refuse": {
+      const d = state.delivery;
+      if (!d || d.status !== "disputed") return;
+      state.delivery = { ...d, status: "refused", at: ctx.index }; // the charge stays as it was
+      return;
+    }
+    case "delivery_accept": {
+      const d = state.delivery;
+      if (!d || (d.status !== "settled" && d.status !== "refused")) return;
+      if (a.price !== undefined && a.price !== deliveryDue(d)) return;
+      state.delivery = { ...d, acceptedAt: ctx.index };
       return;
     }
     case "readback":

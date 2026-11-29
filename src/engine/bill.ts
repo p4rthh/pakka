@@ -1,6 +1,7 @@
 import type { Bill, BillLine, Catalogue, ConfirmIssue, ConversationState, PackingSlip } from "./types";
 import { rateFor, skuById, toBaseQty } from "./stock";
 import { spokenQty } from "./readback";
+import { billDelivery } from "./delivery";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -62,7 +63,9 @@ export function buildBill(state: ConversationState, catalogue: Catalogue, meta: 
   }
   const subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
   const saving = round2(lines.reduce((s, l) => s + (l.saving ?? 0), 0));
-  const total = Math.round(subtotal);
+  // Delivery: only the figure the buyer and seller settled on (else the stated charge) is billed.
+  const delivery = billDelivery(state.delivery);
+  const total = Math.round(subtotal + (delivery?.amount ?? 0));
   const notAvailable = state.candidates
     .filter((c) => c.state !== "rejected" && (c.unavailable || c.unknown))
     .map((c) => `${c.label}${c.qty ? " " + spokenQty(c.qty) : ""}${c.unknown ? " (not stocked)" : " (out of stock)"}`);
@@ -75,7 +78,8 @@ export function buildBill(state: ConversationState, catalogue: Catalogue, meta: 
     createdAt: meta.createdAt,
     lines,
     subtotal,
-    roundOff: round2(total - subtotal),
+    ...(delivery ? { delivery } : {}),
+    roundOff: round2(total - subtotal - (delivery?.amount ?? 0)),
     total,
     saving,
     notAvailable,
@@ -108,6 +112,8 @@ export function whatsappText(bill: Bill): string {
       `• ${l.name} — ${spokenQty(l.qty)} — ${inr(l.amount)}` +
       (l.listRate ? ` (mol-bhav: ${inr(l.listRate)} → ${inr(l.rate)}/${l.baseUnit})` : ""),
   );
+  const d = bill.delivery;
+  if (d) rows.push(`• Delivery charge — ${d.amount ? inr(d.amount) : "free"}` + (d.stated ? ` (pehle ${inr(d.stated)})` : ""));
   const parts = [
     `*${bill.shopName}*`,
     `Order ${bill.id} pakka ho gaya.`,

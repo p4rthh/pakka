@@ -54,6 +54,9 @@ export const DEVANAGARI: Record<string, string> = {
   "चलो": "chalo", "आपके": "aapke", "लिए": "liye", "फिक्स": "fix", "होगा": "hoga", "कीजिए": "kijiye", "कीजिये": "kijiye",
   "कमी": "kami", "करा": "kara", "दुसरीकडे": "dusrikade", "लावतो": "lavto", "देतो": "deto", "तुमच्यासाठी": "tumchyasathi",
   "जमणार": "jamnar", "परवडत": "parvadat", "मध्ये": "madhe", "रुपयाला": "rupayala",
+  // delivery charge
+  "डिलीवरी": "delivery", "डिलिवरी": "delivery", "डिलेवरी": "delivery", "डिलिव्हरी": "delivery", "चार्ज": "charge",
+  "चार्जेस": "charges", "फ्री": "free", "मुफ्त": "muft", "मुफ़्त": "muft", "माफ": "maaf", "माफ़": "maaf", "लगेगा": "lagega",
 };
 
 export type CueKind =
@@ -71,7 +74,11 @@ export type CueKind =
   /** Seller agrees to a rate ("laga deta hoon", "aapke liye"). Seller lines only. */
   | "offer"
   /** Seller refuses to go lower ("fixed rate hai"). Read as plain "neg" in buyer lines. */
-  | "fixed";
+  | "fixed"
+  /** Talk about the delivery charge ("delivery charge", "home delivery"). */
+  | "delivery"
+  /** No charge ("free", "muft", "maaf"): a free delivery. */
+  | "free";
 
 /**
  * Multi-word cue phrases. Matched longest-first, so "nahi chahiye" (neg)
@@ -89,6 +96,9 @@ const CUE_LIST: Array<[CueKind, string[]]> = [
   ["bargain", ["thoda kam karo", "thoda kam kar do", "thoda kam kijiye", "thoda kam lagao", "thoda kam", "kuch kam karo", "kuch kam", "kam karo", "kam kar do", "kam kijiye", "kam kariye", "kam lagao", "kam laga do", "kam lagaiye", "rate kam", "bhav kam", "discount", "doosri dukaan", "dusri dukaan", "doosri dukan", "dusri dukan", "doosre dukaan", "dusre dukaan", "doosri shop", "dusri shop", "other shop", "next shop", "baaju wale", "bagal wale", "bagal mein", "sasta milta", "sasti milti", "saste mein milta", "kami kara", "thoda kami", "kami dya", "kami kar", "dusrikade", "dusarikade", "dusrya dukanat"]],
   ["offer", ["laga deta hoon", "laga deti hoon", "laga deta", "laga deti", "laga dunga", "laga doonga", "laga denge", "laga dete", "kar deta hoon", "kar deta", "kar dunga", "kar denge", "de deta hoon", "de deta", "de dunga", "de doonga", "de denge", "chalo", "chaliye", "aapke liye", "apke liye", "aap ke liye", "special rate", "tumchyasathi", "tumchya sathi", "lavun deto", "lavto", "deto"]],
   ["fixed", ["fixed rate", "fix rate", "fixed price", "fix price", "rate fixed", "rate fix", "fixed hai", "fix hai", "kam nahi hoga", "kam nahi", "nahi hoga", "nahi ho payega", "nahi ho sakta", "nahi parvadat", "parvadat nahi", "nahi jamnar", "jamnar nahi", "nahi jamel", "itna hi lagega", "yahi rate", "no discount", "mrp hai"]],
+  ["delivery", ["delivery charges", "delivery charge", "delivery ka charge", "delivery ke charge", "delivery ka", "delivery ke", "home delivery", "delivery", "dilivery", "delivary", "delevery", "dilevery", "shipping charge", "shipping", "transport charge", "extra charge"]],
+  // Bare "maaf" is left out: "maaf kijiye" is "sorry".
+  ["free", ["free mein", "free", "muft mein", "muft", "fokat", "maaf kar do", "maaf karo", "maaf kar dijiye", "maaf kar deta", "maaf kar deti", "maaf kar dunga", "maaf kar diya"]],
   ["boundary", ["aur", "and", "phir", "plus", "also", "actually", "matlab", "wait", "ruko", "sorry", "arre", "accha", "achha"]],
 ];
 

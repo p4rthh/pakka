@@ -26,6 +26,11 @@ const ACTION_LABEL: Record<Action["type"], string> = {
   price_offer: "Mol-bhav · seller offers",
   price_refuse: "Mol-bhav · seller refuses",
   price_accept: "Mol-bhav · buyer accepts",
+  delivery_set: "Delivery · seller states charge",
+  delivery_ask: "Delivery · buyer disputes",
+  delivery_offer: "Delivery · seller comes down",
+  delivery_refuse: "Delivery · seller keeps charge",
+  delivery_accept: "Delivery · buyer accepts",
 };
 
 function actionDetail(a: Action, skuName: (id: string) => string): string {
@@ -43,6 +48,11 @@ function actionDetail(a: Action, skuName: (id: string) => string): string {
     case "price_offer":
     case "price_accept":
       return `${refText || "item under discussion"}${a.price !== undefined ? ` · ₹${a.price}` : ""}`;
+    case "delivery_set":
+    case "delivery_ask":
+    case "delivery_offer":
+    case "delivery_accept":
+      return a.price === undefined ? "" : a.price === 0 ? "free" : `₹${a.price}`;
     case "reject":
     case "reject_focus":
       return `${refText}${refText ? " · " : ""}${a.reason}`;

@@ -105,7 +105,20 @@ export type Action =
   /** Seller refuses to go lower ("nahi, fixed rate hai"). */
   | { type: "price_refuse"; ref?: ItemRef }
   /** Buyer accepts the seller's live offer ("theek hai, 58 pakka"). Only this changes the billed rate. */
-  | { type: "price_accept"; ref?: ItemRef; price?: number };
+  | { type: "price_accept"; ref?: ItemRef; price?: number }
+  /**
+   * Delivery charge for this customer, in rupees for the whole order (0 = free delivery).
+   * Seller states (or explicitly raises) the charge ("delivery charge 30 rupaye lagega").
+   */
+  | { type: "delivery_set"; price: number }
+  /** Buyer disputes the delivery charge ("delivery free kar do" = 0, "delivery charge kam karo", "10 mein karo"). */
+  | { type: "delivery_ask"; price?: number }
+  /** Seller settles on a lower delivery charge ("chalo 20 rupaye delivery"). Price omitted = the buyer's asked figure. */
+  | { type: "delivery_offer"; price?: number }
+  /** Seller keeps the delivery charge ("delivery to lagega"). */
+  | { type: "delivery_refuse" }
+  /** Buyer says yes to the seller's delivery figure ("theek hai"). */
+  | { type: "delivery_accept"; price?: number };
 
 export type CandidateState = "asked" | "rejected" | "confirmed";
 
@@ -123,6 +136,25 @@ export interface Bargain {
   offeredAt?: number;
   /** Transcript line of the latest step. */
   at: number;
+}
+
+/**
+ * The delivery charge for this order and its dispute, if any. Rupees for the whole order.
+ * The bill charges `agreed` when the seller settled on a lower figure, else `charge`.
+ */
+export interface Delivery {
+  /** Charge stated by the seller (or set up for this customer before the call). 0 = free delivery. */
+  charge: number;
+  /** set: stated, not disputed · disputed: buyer pushes back · settled: seller came down · refused: seller kept it. */
+  status: "set" | "disputed" | "settled" | "refused";
+  /** Figure the buyer asked for, when they named one (0 = free). */
+  asked?: number;
+  /** Lower figure the seller settled on; always below `charge`. */
+  agreed?: number;
+  /** Transcript line of the latest step (-1 when set up before the call). */
+  at: number;
+  /** Transcript line where the buyer said yes to the seller's figure. */
+  acceptedAt?: number;
 }
 
 export interface CandidateEvent {
@@ -206,6 +238,8 @@ export interface ConversationState {
   focusId: string | null;
   /** SKU the seller most recently offered, with the utterance index. */
   suggestion: { skuId: string; utterance: number } | null;
+  /** Delivery charge for this customer and any dispute over it. Absent when none applies. */
+  delivery?: Delivery;
   warnings: string[];
   nextCandidateId: number;
 }
@@ -227,6 +261,14 @@ export interface BillLine {
   shortBy?: number;
 }
 
+/** Delivery line on the bill. */
+export interface BillDelivery {
+  /** Rupees billed: the figure the buyer and seller settled on, else the stated charge. 0 = free. */
+  amount: number;
+  /** Charge first stated, present only when the dispute brought it down. */
+  stated?: number;
+}
+
 export interface Bill {
   id: string;
   shopName: string;
@@ -235,7 +277,10 @@ export interface Bill {
   buyerPhone: string;
   createdAt: string;
   lines: BillLine[];
+  /** Sum of the item lines (delivery not included). */
   subtotal: number;
+  /** Delivery charge, omitted when none applies to this customer or order. Counted in `total`. */
+  delivery?: BillDelivery;
   roundOff: number;
   total: number;
   /** Total given away by mol-bhav across lines (0 when nothing was bargained). */

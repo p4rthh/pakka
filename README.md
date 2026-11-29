@@ -10,6 +10,7 @@ Everything said on the call starts **kaccha**. Only what the buyer confirms beco
 - "Rice mein kya kya hai?" brings up a **stock card** listing every rice with brand, price per kilo and stock on hand. Out-of-stock items are greyed out and the nearest alternative is shown, so the shopkeeper can read it out.
 - When the seller says "Toh final: ...", a **read-back** of the confirmed list is generated. The buyer can correct it by voice ("Kolam 5 nahi, 10 kilo kar do") and the read-back updates.
 - **Mol-bhav (bargaining) is pakka only when both sides agree.** The buyer can push ("Doosri dukaan mein 150 hai, thoda kam karo", "58 mein do", "thoda kami kara"). The price on the bill changes only when the seller agrees to a specific lower rate ("Aapke liye 155 laga deta hoon") **and** the buyer accepts it on their next line ("Theek hai, 155 pakka"). A demand on its own, or a refusal ("nahi, fixed rate hai"), changes nothing. The bargained item shows the struck list price and the new one, the read-back says the agreed rate, the bill and WhatsApp show the saving, and the day's insights record how much margin was given away.
+- **Delivery charge: the settled figure is billed.** A customer's delivery charge can be set when the call starts (`deliveryCharge`) or stated by the seller ("delivery charge 30 rupaye lagega"). If the buyer disputes it ("delivery free kar do", "delivery 10 mein karo"), the seller's last figure is the one billed ("chalo 20 rupaye delivery", "free kar deta hoon"); a refusal keeps the charge, and a buyer's demand alone changes nothing. Only an explicit statement can raise the charge. The read-back, the bill and the WhatsApp invoice show it as its own line.
 - **Nothing is billed until the shopkeeper taps Confirm.** Confirm then produces the bill, a packing slip sorted by rack, and a `wa.me` click-to-chat link carrying the WhatsApp summary (no WhatsApp API needed).
 - Hesitation becomes data. Lines such as "asked for Daawat, chose Kolam on price" and "asked for India Gate, out of stock" feed a daily view of sales lost to missing stock, swaps, products asked for but not stocked, and brands people name.
 
@@ -85,6 +86,7 @@ src/engine/      pure TypeScript, no framework: the reusable core
   llm.ts           LLM extractor (Anthropic / Gemini over fetch), prompt, output validation
   reducer.ts       actions -> conversation state (candidates, focus, corrections, phase, mol-bhav)
   bargain.ts       mol-bhav rules shared by both extractors and the reducer
+  delivery.ts      delivery charge rules shared by the extractors, reducer, read-back and bill
   readback.ts, bill.ts, insights.ts, stock.ts
   session.ts       processUtterance(): extractor + reducer + low-confidence handling
 src/data/        seeded catalogue (42 SKUs of a Mumbai kirana/wholesaler) and demo scripts
@@ -94,7 +96,7 @@ src/telephony/   Exotel / Twilio webhook adapters (stubbed, documented)
 src/ui/          the minimal console (replaceable as a whole) + Web Speech wrapper
 ```
 
-Extractors share one small action vocabulary: `browse`, `ask`, `confirm`, `reject`, `set_qty`, `accept_focus`, `reject_focus`, `suggest`, `unknown_product`, `readback` and `agree`, plus four mol-bhav actions: `price_ask` (buyer), `price_offer` and `price_refuse` (seller), and `price_accept` (buyer). The rule-based and LLM paths are therefore interchangeable, and the reducer, bill and insights code is shared. Seller lines can only offer products, start the read-back, or offer or refuse a price. They never confirm anything or accept a price on the buyer's behalf. Buyer lines can never make a price offer.
+Extractors share one small action vocabulary: `browse`, `ask`, `confirm`, `reject`, `set_qty`, `accept_focus`, `reject_focus`, `suggest`, `unknown_product`, `readback` and `agree`, plus four mol-bhav actions: `price_ask` (buyer), `price_offer` and `price_refuse` (seller), and `price_accept` (buyer), and five delivery-charge actions: `delivery_set`, `delivery_offer` and `delivery_refuse` (seller), and `delivery_ask` and `delivery_accept` (buyer). The rule-based and LLM paths are therefore interchangeable, and the reducer, bill and insights code is shared. Seller lines can only offer products, start the read-back, offer or refuse a price, or state, lower or keep the delivery charge. They never confirm anything or accept a price on the buyer's behalf. Buyer lines can never make a price offer or set the delivery charge.
 
 Mol-bhav guards live in the shared reducer (`src/engine/bargain.ts`), so they apply whichever extractor ran:
 
@@ -122,7 +124,7 @@ The engine handles:
 | `GET /api/status` |  | LLM provider or "key not set"; telephony status |
 | `GET /api/catalogue` | `?buyerType=` | SKUs with the applicable price |
 | `GET /api/demo-scripts`, `GET /api/demo-scripts/:id` |  | Script list / full script |
-| `POST /api/sessions` | `{buyerType, buyerName?, buyerPhone?, mode?: "auto" or "rules"}` | New call session |
+| `POST /api/sessions` | `{buyerType, buyerName?, buyerPhone?, mode?: "auto" or "rules", deliveryCharge?: rupees}` | New call session |
 | `GET /api/sessions/:id` |  | Session: transcript, candidates, stock card, read-back, issues |
 | `POST /api/sessions/:id/utterances` | `{speaker: "buyer" or "seller", text, confidence?}` | Processed line plus session |
 | `POST /api/sessions/:id/readback` |  | Session with the read-back text |

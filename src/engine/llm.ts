@@ -1,5 +1,6 @@
 import type { Action, Catalogue, ConversationState, ItemRef, Qty, RejectReason, Unit } from "./types";
 import type { Extractor } from "./session";
+import { deliveryDue, validCharge } from "./delivery";
 
 // LLM extraction behind a small provider interface. The model sees the
 // catalogue, the current order and recent transcript, and returns the same
@@ -119,6 +120,13 @@ Mol-bhav (bargaining). PRICE = rupees per base unit (per kg / litre / packet / p
 - {"type":"price_refuse","ref":REF?}  seller will not go lower ("nahi, fixed rate hai", "kam nahi hoga")
 - {"type":"price_accept","ref":REF?,"price":PRICE?}  buyer accepts the seller's offered rate ("theek hai, 58 pakka"). Use this, not agree/accept_focus, when the buyer's yes answers a price offer
 A price only changes when the seller offers a specific lower rate AND the buyer accepts it in their next line; a buyer's demand alone or a seller's refusal changes nothing. Never put a price into a QTY: "58 mein do" is a price ask, not 58 units. Quoting the list price is not an offer.
+Delivery charge (one figure in rupees for the whole order; RUPEES = number, 0 = free delivery). Delivery talk is never a product, a QTY, agree or accept_focus:
+- {"type":"delivery_set","price":RUPEES}  seller states (or explicitly raises) the delivery charge ("delivery charge 30 rupaye lagega")
+- {"type":"delivery_ask","price":RUPEES?}  buyer disputes the delivery charge ("delivery free kar do" = 0, "delivery charge kam karo", "delivery 10 mein karo")
+- {"type":"delivery_offer","price":RUPEES?}  seller comes down on delivery ("chalo 20 rupaye delivery", "theek hai free kar deta hoon" = 0). Omit price only when the seller agrees to the buyer's asked figure
+- {"type":"delivery_refuse"}  seller keeps the delivery charge ("nahi, delivery charge lagega")
+- {"type":"delivery_accept","price":RUPEES?}  buyer says yes to the seller's delivery figure
+"delivery charge kitna?" alone is a question: no action. The seller's last figure is the one billed; an offer never raises the charge.
 REF = {"label":"<words as spoken>","skuIds":["id",...],"categoryOnly":bool?,"category":"<category id>"?}
 QTY = {"value":number,"unit":"kg"|"gram"|"litre"|"packet"|"piece"|"bori"|"dabba"} (omit unit if none was said)
 Numbers followed by rupaye/rs are prices, not quantities. Output only JSON, no prose.`;
@@ -146,12 +154,24 @@ function orderBrief(state: ConversationState): string {
     .join("\n");
 }
 
+function deliveryBrief(state: ConversationState): string {
+  const d = state.delivery;
+  if (!d) return "none stated";
+  const rs = (n: number) => (n === 0 ? "free" : `₹${n}`);
+  const asked = d.asked !== undefined ? ` (asked ${rs(d.asked)})` : "";
+  if (d.status === "disputed") return `${rs(deliveryDue(d)!)}, buyer disputes${asked}`;
+  if (d.status === "settled") return `${rs(d.agreed!)} settled (stated ${rs(d.charge)})`;
+  if (d.status === "refused") return `${rs(deliveryDue(d)!)}, seller refused to lower${asked}`;
+  return rs(d.charge);
+}
+
 export function buildUserPrompt(state: ConversationState, catalogue: Catalogue, speaker: string, text: string): string {
   const recent = state.transcript.slice(-8).map((l) => `${l.speaker}: ${l.text}`).join("\n");
   return [
     `CATALOGUE (id | name | category | aliases | stock | list rate):\n${catalogueBrief(catalogue)}`,
     `CATEGORIES: ${catalogue.categories.map((c) => c.id).join(", ")}`,
     `ORDER SO FAR (phase: ${state.phase}):\n${orderBrief(state)}`,
+    `DELIVERY CHARGE: ${deliveryBrief(state)}`,
     `RECENT LINES:\n${recent || "(call just started)"}`,
     `NEWEST LINE -> ${speaker}: ${text}`,
   ].join("\n\n");
@@ -200,9 +220,16 @@ function vOptRef(r: unknown, catalogue: Catalogue): ItemRef | undefined | null {
   return vRef(r, catalogue);
 }
 
+/** Omitted -> undefined; a supplied delivery charge must be a sane rupee amount, 0 (free) allowed. */
+function vCharge(p: unknown): number | undefined | null {
+  if (p === undefined || p === null) return undefined;
+  const n = typeof p === "string" && p.trim() ? Number(p.replace(/[₹,\s]/g, "")) : p;
+  return validCharge(n) ? n : null;
+}
+
 /** Action types a seller line may produce; the rest only come from the buyer. */
-const SELLER_ACTIONS = new Set<Action["type"]>(["suggest", "readback", "price_offer", "price_refuse"]);
-const SELLER_ONLY = new Set<Action["type"]>(["price_offer", "price_refuse"]);
+const SELLER_ONLY = new Set<Action["type"]>(["price_offer", "price_refuse", "delivery_set", "delivery_offer", "delivery_refuse"]);
+const SELLER_ACTIONS = new Set<Action["type"]>(["suggest", "readback", ...SELLER_ONLY]);
 
 export interface ParsedLlmActions {
   actions: Action[];
@@ -285,6 +312,21 @@ export function parseLlmActions(raw: string, catalogue: Catalogue): ParsedLlmAct
         if (ref !== null) out.push({ type: "price_refuse", ref });
         break;
       }
+      case "delivery_set": {
+        const price = vCharge(a.price);
+        if (price !== null && price !== undefined) out.push({ type: "delivery_set", price });
+        break;
+      }
+      case "delivery_ask":
+      case "delivery_offer":
+      case "delivery_accept": {
+        const price = vCharge(a.price);
+        if (price !== null) out.push({ type: a.type, price });
+        break;
+      }
+      case "delivery_refuse":
+        out.push({ type: "delivery_refuse" });
+        break;
     }
   }
   return { actions: out, dropped: (parsed.actions as unknown[]).length - out.length };

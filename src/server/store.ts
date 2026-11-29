@@ -93,7 +93,14 @@ function extractorFor(mode: ExtractorMode): Extractor {
   return client ? llmExtractor(client) : rulesExtractor;
 }
 
-export function createSession(input: { buyerType?: BuyerType; buyerName?: string; buyerPhone?: string; mode?: ExtractorMode }): Session {
+export function createSession(input: {
+  buyerType?: BuyerType;
+  buyerName?: string;
+  buyerPhone?: string;
+  mode?: ExtractorMode;
+  /** Delivery charge (rupees) for this customer; the call can still dispute it. */
+  deliveryCharge?: number;
+}): Session {
   const id = crypto.randomUUID();
   const buyerType: BuyerType = input.buyerType === "wholesaler" ? "wholesaler" : "household";
   const session: Session = {
@@ -102,7 +109,7 @@ export function createSession(input: { buyerType?: BuyerType; buyerName?: string
     buyerName: input.buyerName?.trim() || (buyerType === "wholesaler" ? "Kirana buyer" : "Household buyer"),
     buyerPhone: input.buyerPhone?.trim() || "",
     mode: input.mode === "rules" ? "rules" : "auto",
-    state: createConversation(buyerType),
+    state: createConversation(buyerType, { deliveryCharge: input.deliveryCharge }),
     queue: Promise.resolve(),
   };
   store().sessions.set(id, session);

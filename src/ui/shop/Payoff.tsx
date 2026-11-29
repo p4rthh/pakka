@@ -68,6 +68,19 @@ export function Payoff({ desk }: { desk: Desk }) {
               </span>
             </li>
           ))}
+          {bill.delivery && (
+            <li className="bill-line" data-testid="bill-delivery">
+              <span className="bill-name">
+                Delivery
+                {bill.delivery.stated !== undefined && (
+                  <small>
+                    <s className="bill-was">{inr(bill.delivery.stated)}</s> settled on call
+                  </small>
+                )}
+              </span>
+              <span className="bill-amt">{bill.delivery.amount ? inr(bill.delivery.amount) : "Free"}</span>
+            </li>
+          )}
           {bill.roundOff !== 0 && (
             <li className="bill-line bill-round">
               <span>Round off</span>

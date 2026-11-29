@@ -2,6 +2,7 @@ import type { Catalogue, ConversationState, Qty } from "./types";
 import { UNIT_SPOKEN } from "./lexicon";
 import { listRateOf } from "./bargain";
 import { skuById } from "./stock";
+import { billDelivery } from "./delivery";
 
 export function spokenQty(q: Qty | undefined): string {
   if (!q) return "";
@@ -31,6 +32,9 @@ export function buildReadback(state: ConversationState, catalogue: Catalogue): s
     return `${c.label} ${qty}`;
   });
   parts.push(items.length ? `Toh final: ${items.join(", ")}.` : "Abhi kuch confirm nahi hua.");
+  // Delivery: say the figure back (the settled one after a dispute) so the buyer confirms it too.
+  const delivery = billDelivery(state.delivery);
+  if (items.length && delivery) parts.push(delivery.amount ? `Delivery ${delivery.amount} rupaye.` : "Delivery free.");
   const missing = state.candidates.filter((c) => c.state !== "rejected" && c.unavailable);
   if (missing.length) parts.push(`${missing.map((c) => c.label).join(", ")} abhi stock mein nahi hai.`);
   const unknown = state.candidates.filter((c) => c.state !== "rejected" && c.unknown);
